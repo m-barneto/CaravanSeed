@@ -16,7 +16,7 @@ _Avoid_: Spawnpoint generator, seed finder
 A fixed square cell of the world grid; each Region holds at most one Candidate Site.
 
 **Candidate Site**:
-The best-scoring location in a Region that passes every Constraint, determined by the world seed and the Region alone.
+The best-scoring location found in a Region that passes every Constraint, determined by the world seed and the Region alone. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
 _Avoid_: Potential spawn, seed point
 
 **Claimed**:
@@ -36,6 +36,10 @@ A group sent out from a Fallen Civilization to settle a new Start Site.
 **Sample**:
 What the world's own generation would produce at one location: the height of the solid ground, the sea level, the biome at the surface and the biomes beneath it.
 _Avoid_: Probe, reading
+
+**Surface Sample**:
+The lighter reading taken where a full Sample is not yet needed: the height of the solid ground, the sea level and the biome at the surface, with no biomes beneath.
+_Avoid_: Coarse sample, partial Sample
 
 **Constraint**:
 A rule that disqualifies a location from being a Start Site outright (e.g. "not in an ocean").
