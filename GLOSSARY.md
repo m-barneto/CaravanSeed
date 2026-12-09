@@ -18,6 +18,10 @@ A fixed square cell of the world grid; each Region holds at most one Candidate S
 **Region Margin**:
 The strip along a Region's edge, of configurable width, where no Candidate Site may lie, so Candidate Sites in neighbouring Regions are kept apart.
 
+**Fine Spacing**:
+The distance, in blocks, between the locations where a Region's search takes a full Survey; set per world.
+_Avoid_: Step, resolution
+
 **Candidate Site**:
 The location with the highest Site Score found in a Region, outside its Region Margin, that passes every Constraint, determined by the world seed, the Region, and the Constraints and Scores in force. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
 _Avoid_: Potential spawn, seed point
