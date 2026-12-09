@@ -15,8 +15,11 @@ _Avoid_: Spawnpoint generator, seed finder
 **Region**:
 A fixed square cell of the world grid; each Region holds at most one Candidate Site.
 
+**Region Margin**:
+The strip along a Region's edge, of configurable width, where no Candidate Site may lie, so Candidate Sites in neighbouring Regions are kept apart.
+
 **Candidate Site**:
-The location with the highest Site Score found in a Region that passes every Constraint, determined by the world seed, the Region, and the Constraints and Scores in force. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
+The location with the highest Site Score found in a Region, outside its Region Margin, that passes every Constraint, determined by the world seed, the Region, and the Constraints and Scores in force. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
 _Avoid_: Potential spawn, seed point
 
 **Claimed**:
@@ -33,24 +36,28 @@ _Avoid_: Dead civ, disbanded civ
 **Caravan**:
 A group sent out from a Fallen Civilization to settle a new Start Site.
 
-**Sample**:
-What the world's own generation would produce at one location: the height of the solid ground, the sea level, the biome at the surface and the biomes beneath it.
-_Avoid_: Probe, reading
+**Survey**:
+What the world's own generation would produce at one location (the height of the solid ground, the sea level, the biome at the surface and the biomes beneath it), together with the location's position in its Region.
+_Avoid_: Sample, probe, reading
 
-**Surface Sample**:
-The lighter reading taken where a full Sample is not yet needed: the height of the solid ground, the sea level and the biome at the surface, with no biomes beneath.
-_Avoid_: Coarse sample, partial Sample
+**Sighting**:
+The lighter reading taken to check quickly whether a location could be a Candidate Site, before a full Survey is needed: everything a Survey holds except the biomes beneath.
+_Avoid_: Surface Sample, coarse sample, partial Survey
 
 **Constraint**:
-A rule that disqualifies a location from being a Start Site outright (e.g. "not in an ocean"), judged from that location's Sample alone.
+A rule that disqualifies a location from being a Start Site outright (e.g. "not in an ocean"), judged from that location's Survey alone.
 _Avoid_: Filter
 
 **Score**:
-One weighted measure, from 0 to 1, of how desirable a location is as a Start Site, judged from that location's Sample alone.
+One weighted measure, from 0 to 1, of how desirable a location is as a Start Site, judged from that location's Survey alone.
 
 **Site Score**:
 The weighted sum of every Score at a location, used to rank locations that pass every Constraint.
 _Avoid_: Total score, fitness
+
+**Estimate**:
+The part of the Site Score that a Sighting can judge, used only to choose where to Survey; never a Candidate Site's Site Score.
+_Avoid_: Coarse score
 
 **Site Map**:
 A top-down image of a seed's biomes with its Regions, Candidate Sites and Scores drawn over it, used to tune Constraints and Scores.

@@ -4,4 +4,4 @@ The Start Site Finder samples biomes and surface height through the running serv
 
 ## Consequences
 
-- Samples are computed from the generator's noise alone; the finder never loads or generates a chunk. It therefore sees terrain before features are placed: trees, lakes, structures and other placed blocks are invisible to Constraints and Scores.
+- Surveys and Sightings are computed from the generator's noise alone; the finder never loads or generates a chunk. It therefore sees terrain before features are placed: trees, lakes, structures and other placed blocks are invisible to Constraints and Scores.
