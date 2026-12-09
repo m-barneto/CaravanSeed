@@ -68,11 +68,15 @@ The part of the Site Score that a Sighting can judge, used only to choose where 
 _Avoid_: Coarse score
 
 **Site Map**:
-A top-down image of a seed's biomes with its Regions, Candidate Sites and Scores drawn over it, used to tune Constraints and Scores.
+A pannable, zoomable top-down map of a seed's biomes with its Regions, Candidate Sites and Region Searches drawn over it, used to tune Constraints and Scores.
 _Avoid_: Preview, world map
 
 **Site Map Viewer**:
-The tool, available to modpack admins, that renders Site Maps for any seed.
+The tool, available to modpack admins, that shows the Site Map for any seed and lets them inspect any location's Survey, Constraint verdicts and Scores.
+
+**Region Search**:
+The record of how one Region's Candidate Site was chosen: every Sighting and Survey taken, which Constraint ruled each out, each Estimate and Site Score, and which coarse cells were refined.
+_Avoid_: Trace, debug info, search log
 
 **Active Civilization**:
 A civilization that has claimed a Start Site and has not fallen.
