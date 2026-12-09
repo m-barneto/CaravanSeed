@@ -22,6 +22,10 @@ The strip along a Region's edge, of configurable width, where no Candidate Site 
 The distance, in blocks, between the locations where a Region's search takes a full Survey; set per world.
 _Avoid_: Step, resolution
 
+**Coarse Spacing**:
+The width, in blocks, of the square cells a Region's search first takes one Sighting in, at each cell's centre, before refining only the most promising cells at Fine Spacing; set per world.
+_Avoid_: Coarse step, sample spacing
+
 **Candidate Site**:
 The location with the highest Site Score found in a Region, outside its Region Margin, that passes every Constraint, determined by the world seed, the Region, and the Constraints and Scores in force. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
 _Avoid_: Potential spawn, seed point
