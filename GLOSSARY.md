@@ -33,6 +33,10 @@ _Avoid_: Dead civ, disbanded civ
 **Caravan**:
 A group sent out from a Fallen Civilization to settle a new Start Site.
 
+**Sample**:
+What the world's own generation would produce at one location: the height of the solid ground, the sea level, the biome at the surface and the biomes beneath it.
+_Avoid_: Probe, reading
+
 **Constraint**:
 A rule that disqualifies a location from being a Start Site outright (e.g. "not in an ocean").
 _Avoid_: Filter
