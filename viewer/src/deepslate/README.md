@@ -1,0 +1,10 @@
+# Pinned deepslate
+
+deepslate 0.22.4 (https://github.com/misode/deepslate, commit bbc6534, MIT), the line that reads 1.21.1 data (ADR-0005). Only `core`, `math`, `nbt`, `util` and `worldgen` are kept; `render`, the matrices, and NBT file and region reading are dropped, so `md5` is the only dependency.
+
+Changes from upstream, to match 1.21.1:
+
+- `base_3d_noise` (`BlendedNoise`) builds its octaves the legacy way, all 16/8 at amplitude 1, even with the Xoroshiro random source (`PerlinNoise`'s `legacyInitialization`).
+- `CubicSpline` is evaluated in 32-bit floats, like Java.
+- The `OCEAN_FLOOR_WG` and `WORLD_SURFACE_WG` checks in `NoiseChunkGenerator.getBaseHeight` are swapped back.
+- `DataInput` casts its input for TypeScript 5.9's typed array types.

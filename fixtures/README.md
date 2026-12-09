@@ -7,6 +7,7 @@ What the game decides for fixed seeds and settings, which the Site Map Viewer mu
 - `tectonic-default/`: the game tests run under Tectonic's default settings.
 - `tectonic-variant/`: the same, under the non-default settings in its `tectonic.json` (`continents.ocean_offset` and `biomes.temperature_scale` changed).
 - `vanilla-1.21.1/data/minecraft/worldgen/`: the vanilla `density_function`, `noise` and `noise_settings` JSON, which the Minecraft jar doesn't ship because they are defined in code.
+- `tectonic-<version>/data/`: the `density_function`, `noise` and `noise_settings` JSON of Tectonic's built-in datapack, copied from its jar.
 
 Each `tectonic-*` directory holds:
 
@@ -22,12 +23,13 @@ Where the climate sits exactly on a boundary between biomes, Minecraft picks whi
 
 ## Regenerating
 
-After upgrading Minecraft (ADR-0003) or Tectonic (ADR-0004), rerun all three and commit the changes:
+After upgrading Minecraft (ADR-0003) or Tectonic (ADR-0004), rerun all four and commit the changes:
 
 ```
 ./gradlew runGameTestServer
 ./gradlew runTectonicVariantGameTestServer
 ./gradlew exportVanillaWorldgen
+./gradlew exportTectonicDatapack
 ```
 
 `runGameTestServer` writes `tectonic-default/` using `run/config/tectonic.json`, so delete that file first to get Tectonic's defaults. `runTectonicVariantGameTestServer` runs in `run/tectonic-variant/` with `tectonic-variant/tectonic.json` copied in. `exportVanillaWorldgen` runs Minecraft's data generator (`net.minecraft.data.Main --server`) from the server jar that the build has fetched into the Gradle cache, so build once before running it.

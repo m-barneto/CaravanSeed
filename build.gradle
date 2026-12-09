@@ -115,6 +115,19 @@ dependencies {
     }
 }
 
+// Tectonic's built-in datapack, which the Site Map Viewer loads (ADR-0005).
+tasks.register('exportTectonicDatapack', Sync) {
+    def tectonicJar = configurations.runtimeClasspath.filter { it.name.startsWith('tectonic-') }
+    from({ zipTree(tectonicJar.singleFile) }) {
+        include 'resourcepacks/tectonic/data/*/worldgen/density_function/**',
+                'resourcepacks/tectonic/data/*/worldgen/noise/**',
+                'resourcepacks/tectonic/data/*/worldgen/noise_settings/**'
+        eachFile { path = path - 'resourcepacks/tectonic/' }
+        includeEmptyDirs = false
+    }
+    into "fixtures/tectonic-${tectonic_version}"
+}
+
 processResources {
     def props = [
             mod_id               : mod_id,

@@ -1,0 +1,89 @@
+import { DensityFunction, FixedBiomeSource, Identifier, NoiseChunkGenerator, NoiseGeneratorSettings, NoiseParameters, WorldgenRegistries } from './deepslate/index.js'
+import type { TectonicConfig } from './tectonic.js'
+import { TectonicRandomState, translateDensityFunction } from './tectonic.js'
+
+// A JSON file of a datapack, at its path in the pack, e.g. data/minecraft/worldgen/noise/ridge.json.
+export type DatapackFile = { path: string, json: unknown }
+
+// Temperature, humidity, continentalness, erosion, depth and weirdness, quantized like Minecraft.
+export type Climate = [number, number, number, number, number, number]
+
+export type BiomeTableEntry = {
+	biome: string
+	temperature: [number, number]
+	humidity: [number, number]
+	continentalness: [number, number]
+	erosion: [number, number]
+	depth: [number, number]
+	weirdness: [number, number]
+	offset: number
+}
+
+export type World = {
+	seaLevel: number
+	// The lowest Y above the solid ground, like getBaseHeight with OCEAN_FLOOR_WG.
+	ground(x: number, z: number): number
+	// The climate at the quart position of a block.
+	climate(x: number, y: number, z: number): Climate
+}
+
+const WORLDGEN_FILE = /^data\/([^/]+)\/worldgen\/(density_function|noise|noise_settings)\/(.+)\.json$/
+
+// Loads the overworld from datapacks, later packs overriding earlier ones, under Tectonic's config.
+export function createWorld(datapacks: DatapackFile[], config: TectonicConfig, seed: bigint): World {
+	WorldgenRegistries.DENSITY_FUNCTION.clear()
+	WorldgenRegistries.NOISE.clear()
+	let overworld: unknown
+	for (const { path, json } of datapacks) {
+		const match = path.match(WORLDGEN_FILE)
+		if (!match) continue
+		const [, namespace, kind, name] = match
+		const id = new Identifier(namespace, name)
+		if (kind === 'density_function') {
+			WorldgenRegistries.DENSITY_FUNCTION.register(id, DensityFunction.fromJson(translateDensityFunction(json, config)))
+		} else if (kind === 'noise') {
+			WorldgenRegistries.NOISE.register(id, NoiseParameters.fromJson(json))
+		} else if (id.toString() === 'minecraft:overworld') {
+			overworld = json
+		}
+	}
+	const settings = NoiseGeneratorSettings.fromJson(overworld)
+	const randomState = new TectonicRandomState(settings, seed)
+	const generator = new NoiseChunkGenerator(new FixedBiomeSource(Identifier.create('plains')), settings)
+	return {
+		seaLevel: settings.seaLevel,
+		ground: (x, z) => generator.getBaseHeight(x, z, 'OCEAN_FLOOR_WG', randomState),
+		climate: (x, y, z) => {
+			const t = randomState.sampler.sample(x >> 2, y >> 2, z >> 2)
+			return [t.temperature, t.humidity, t.continentalness, t.erosion, t.depth, t.weirdness].map(quantize) as Climate
+		},
+	}
+}
+
+// Like Java's (long) ((float) v * 10000f).
+function quantize(v: number) {
+	return Math.trunc(Math.fround(Math.fround(v) * 10000))
+}
+
+const PARAMETERS = ['temperature', 'humidity', 'continentalness', 'erosion', 'depth', 'weirdness'] as const
+
+// Every biome at the least distance from the climate. Minecraft picks one of them depending on what it looked up before.
+export function nearestBiomes(table: BiomeTableEntry[], climate: Climate): string[] {
+	let best = Infinity
+	let biomes: string[] = []
+	for (const entry of table) {
+		let distance = entry.offset * entry.offset
+		PARAMETERS.forEach((p, i) => {
+			const [min, max] = entry[p]
+			const d = Math.max(climate[i] - max, min - climate[i], 0)
+			distance += d * d
+		})
+		if (distance < best) {
+			best = distance
+			biomes = [entry.biome]
+		} else if (distance === best && !biomes.includes(entry.biome)) {
+			biomes.push(entry.biome)
+		}
+	}
+	return biomes
+}
