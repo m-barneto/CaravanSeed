@@ -5,3 +5,4 @@ The Start Site Finder samples biomes and surface height through the running serv
 ## Consequences
 
 - Surveys and Sightings are computed from the generator's noise alone; the finder never loads or generates a chunk. It therefore sees terrain before features are placed: trees, lakes, structures and other placed blocks are invisible to Constraints and Scores.
+- The Site Map Viewer does reimplement worldgen, with deepslate rather than cubiomes, and is checked against the mod (ADR-0005).
