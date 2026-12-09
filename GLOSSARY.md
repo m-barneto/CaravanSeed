@@ -27,7 +27,7 @@ The width, in blocks, of the square cells a Region's search first takes one Sigh
 _Avoid_: Coarse step, sample spacing
 
 **Candidate Site**:
-The location with the highest Site Score found in a Region, outside its Region Margin, that passes every Constraint, determined by the world seed, the Region, and the Constraints and Scores in force. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
+The location with the highest Site Score found in a Region, outside its Region Margin, that passes every Constraint and has no Biome Tie, determined by the world seed, the Region, and the Constraints and Scores in force. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
 _Avoid_: Potential spawn, seed point
 
 **Claimed**:
@@ -51,6 +51,10 @@ _Avoid_: Sample, probe, reading
 **Sighting**:
 The lighter reading taken to check quickly whether a location could be a Candidate Site, before a full Survey is needed: everything a Survey holds except the biomes beneath.
 _Avoid_: Surface Sample, coarse sample, partial Survey
+
+**Biome Tie**:
+Where the climate at a point lies exactly as close to two or more biomes, so the world's own generation could give it any of them. A Sighting or Survey with a Biome Tie, at the surface or beneath, can never lead to a Candidate Site.
+_Avoid_: Ambiguous biome, biome boundary
 
 **Constraint**:
 A rule that disqualifies a location from being a Start Site outright (e.g. "not in an ocean"), judged from that location's Survey alone.
