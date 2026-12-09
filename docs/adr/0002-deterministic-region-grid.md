@@ -1,0 +1,3 @@
+# Candidate Sites come from a deterministic Region grid
+
+Each Region's Candidate Site is computed only from the world seed and the Region's coordinates, and creating a civilization claims an existing Candidate Site rather than searching freshly around the Active Civilizations. That keeps the map of possible sites the same whatever order civilizations appear in, keeps sites apart through the grid itself, and lets the world extend lazily as players explore past the area already computed. The rejected alternative was an order-dependent search: simpler, but the same seed would give different sites depending on who settled first.

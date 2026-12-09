@@ -1,0 +1,52 @@
+# CaravanSeed
+
+A Minecraft mod that places the locations where civilizations begin across a world.
+
+## Language
+
+**Start Site**:
+A single world location where one civilization begins.
+_Avoid_: Spawnpoint, spawn, seed point, civilization starting point
+
+**Start Site Finder**:
+The part of the mod that chooses Start Sites from the world's own generation.
+_Avoid_: Spawnpoint generator, seed finder
+
+**Region**:
+A fixed square cell of the world grid; each Region holds at most one Candidate Site.
+
+**Candidate Site**:
+The best-scoring location in a Region that passes every Constraint, determined by the world seed and the Region alone.
+_Avoid_: Potential spawn, seed point
+
+**Claimed**:
+The state of a Candidate Site once a civilization has been given it as its Start Site; a Claimed site is never released, even if that civilization falls.
+
+**Origin**:
+The position a new Start Site is sought from, nearest first, together with what produced it: a player founding a civilization, or a Fallen Civilization sending a Caravan.
+_Avoid_: Creation source, source
+
+**Fallen Civilization**:
+A civilization that has ended; its Start Site stays Claimed.
+_Avoid_: Dead civ, disbanded civ
+
+**Caravan**:
+A group sent out from a Fallen Civilization to settle a new Start Site.
+
+**Constraint**:
+A rule that disqualifies a location from being a Start Site outright (e.g. "not in an ocean").
+_Avoid_: Filter
+
+**Score**:
+A weighted measure of how desirable a location is as a Start Site, used to rank locations that pass every Constraint.
+
+**Site Map**:
+A top-down image of a seed's biomes with its Regions, Candidate Sites and Scores drawn over it, used to tune Constraints and Scores.
+_Avoid_: Preview, world map
+
+**Site Map Viewer**:
+The tool, available to modpack admins, that renders Site Maps for any seed.
+
+**Active Civilization**:
+A civilization that has claimed a Start Site and has not fallen.
+_Avoid_: Civ, active civ list
