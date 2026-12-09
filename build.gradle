@@ -38,6 +38,14 @@ neoForge {
         gameTestServer {
             type = 'gameTestServer'
             sourceSet = sourceSets.gametest
+            systemProperty 'caravanseed.fixtures', file('fixtures/tectonic-default').absolutePath
+        }
+        // The game tests again, under the non-default Tectonic settings in fixtures/tectonic-variant.
+        tectonicVariantGameTestServer {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gametest
+            gameDirectory = file('run/tectonic-variant')
+            systemProperty 'caravanseed.fixtures', file('fixtures/tectonic-variant').absolutePath
         }
     }
 
@@ -50,6 +58,34 @@ neoForge {
 }
 
 neoForge.addModdingDependenciesTo(sourceSets.gametest)
+
+tasks.named('runTectonicVariantGameTestServer') {
+    doFirst {
+        copy {
+            from 'fixtures/tectonic-variant/tectonic.json'
+            into 'run/tectonic-variant/config'
+        }
+    }
+}
+
+// Minecraft's data generator writes the vanilla worldgen JSON that the jar doesn't ship (ADR-0005), from the
+// server jar the build has already fetched.
+def vanillaData = layout.buildDirectory.dir('vanillaData')
+def generateVanillaData = tasks.register('generateVanillaData', JavaExec) {
+    classpath = files("${gradle.gradleUserHomeDir}/caches/neoformruntime/artifacts/minecraft_${minecraft_version}_server.jar")
+    mainClass = 'net.minecraft.bundler.Main'
+    systemProperty 'bundlerMainClass', 'net.minecraft.data.Main'
+    args '--server', '--output', 'generated'
+    workingDir = vanillaData
+    outputs.dir vanillaData
+    doFirst { vanillaData.get().asFile.mkdirs() }
+}
+tasks.register('exportVanillaWorldgen', Sync) {
+    from(generateVanillaData.map { "${vanillaData.get().asFile}/generated/data/minecraft/worldgen" }) {
+        include 'density_function/**', 'noise/**', 'noise_settings/**'
+    }
+    into "fixtures/vanilla-${minecraft_version}/data/minecraft/worldgen"
+}
 
 repositories {
     exclusiveContent {

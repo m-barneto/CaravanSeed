@@ -106,9 +106,13 @@ public final class SurveyorGameTest {
         helper.succeed();
     }
 
-    /** The overworld a normal (Tectonic) world gets, built from the game test world's registries and seed. */
+    /** The overworld a normal (Tectonic) world gets, built from the game test world's registries and a seed, by default its own. */
     record Overworld(ChunkGenerator generator, RandomState randomState, LevelHeightAccessor heights) {
         static Overworld of(GameTestHelper helper) {
+            return of(helper, helper.getLevel().getSeed());
+        }
+
+        static Overworld of(GameTestHelper helper, long seed) {
             RegistryAccess registries = helper.getLevel().registryAccess();
             LevelStem overworld = registries.registryOrThrow(Registries.WORLD_PRESET)
                     .getOrThrow(WorldPresets.NORMAL)
@@ -119,7 +123,7 @@ public final class SurveyorGameTest {
             RandomState randomState = RandomState.create(
                     ((NoiseBasedChunkGenerator) generator).generatorSettings().value(),
                     registries.lookupOrThrow(Registries.NOISE),
-                    helper.getLevel().getSeed());
+                    seed);
             return new Overworld(generator, randomState, LevelHeightAccessor.create(type.minY(), type.height()));
         }
 

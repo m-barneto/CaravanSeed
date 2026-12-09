@@ -55,7 +55,7 @@ public final class CandidateSiteGameTest {
         Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(GRID);
         Region region = new Region(GRID, -1, -1);
 
-        CandidateSite site = CandidateSite.find(region, surveyor, new ConstraintsAndScores(List.of(), List.of())).orElseThrow();
+        CandidateSite site = RegionSearch.of(region, surveyor, new ConstraintsAndScores(List.of(), List.of())).candidateSite().orElseThrow();
 
         int ground = surveyor.sight(-448, -448).groundHeight();
         helper.assertValueEqual(site, new CandidateSite(region, new BlockPos(-448, ground, -448), 0.0), "Candidate Site");
@@ -68,9 +68,9 @@ public final class CandidateSiteGameTest {
         ConstraintsAndScores centre = new ConstraintsAndScores(List.of(), List.of(new Score.RegionCentre(1)));
         Region region = new Region(GRID, 3, -2);
 
-        CandidateSite first = CandidateSite.find(region, surveyor, centre).orElseThrow();
-        CandidateSite.find(new Region(GRID, 2, -2), surveyor, centre);
-        CandidateSite again = CandidateSite.find(region, surveyor, centre).orElseThrow();
+        CandidateSite first = RegionSearch.of(region, surveyor, centre).candidateSite().orElseThrow();
+        RegionSearch.of(new Region(GRID, 2, -2), surveyor, centre);
+        CandidateSite again = RegionSearch.of(region, surveyor, centre).candidateSite().orElseThrow();
 
         int ground = surveyor.sight(1792, -768).groundHeight();
         helper.assertValueEqual(first, new CandidateSite(region, new BlockPos(1792, ground, -768), 1.0), "Candidate Site");
@@ -86,7 +86,7 @@ public final class CandidateSiteGameTest {
         Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(grid);
         Region region = new Region(grid, 0, 0);
 
-        CandidateSite site = CandidateSite.find(region, surveyor, new ConstraintsAndScores(List.of(), List.of(new Score.RegionCentre(1)))).orElseThrow();
+        CandidateSite site = RegionSearch.of(region, surveyor, new ConstraintsAndScores(List.of(), List.of(new Score.RegionCentre(1)))).candidateSite().orElseThrow();
 
         helper.assertValueEqual(site.pos().getX(), 252, "x");
         helper.assertValueEqual(site.pos().getZ(), 252, "z");
@@ -95,23 +95,48 @@ public final class CandidateSiteGameTest {
     }
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void refinementSkipsThePartOfACellInsideTheMargin(GameTestHelper helper) {
-        RegionGrid grid = new RegionGrid(512, 4, 72, 32, 4);
+    public static void aRegionSearchRecordsEverySightingTheRefinedCellAndItsSurveys(GameTestHelper helper) {
+        RegionGrid grid = new RegionGrid(512, 4, 64, 32, 1);
         Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(grid);
 
-        CandidateSite site = CandidateSite.find(new Region(grid, 0, 0), surveyor, new ConstraintsAndScores(List.of(), List.of())).orElseThrow();
+        RegionSearch search = RegionSearch.of(new Region(grid, 0, 0), surveyor, new ConstraintsAndScores(List.of(), List.of(new Score.RegionCentre(1))));
 
-        helper.assertValueEqual(site.pos().getX(), 72, "x");
-        helper.assertValueEqual(site.pos().getZ(), 72, "z");
+        helper.assertValueEqual(search.sightings().size(), 144, "Sightings, 12 by 12 outside the margin");
+        List<RegionSearch.JudgedSighting> refined = search.sightings().stream().filter(RegionSearch.JudgedSighting::refined).toList();
+        helper.assertValueEqual(refined.size(), 1, "refined cells");
+        helper.assertValueEqual(refined.getFirst().sighting().x(), 240, "refined cell x");
+        helper.assertValueEqual(refined.getFirst().sighting().z(), 240, "refined cell z");
+        helper.assertValueEqual(refined.getFirst().estimate(), 1 - Math.hypot(16, 16) / 192, "Estimate");
+        helper.assertValueEqual(search.surveys().size(), 64, "Surveys across the refined cell");
+        helper.assertTrue(search.surveys().stream().allMatch(s -> s.ruledOutBy().isEmpty()), "no Constraint rules a Survey out");
+        helper.assertValueEqual(search.surveys().getLast().siteScore(), 1 - Math.hypot(4, 4) / 192, "Site Score at 252, 252");
+        helper.assertValueEqual(search.candidateSite().orElseThrow().pos().getX(), 252, "Candidate Site x");
         helper.succeed();
     }
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void aRegionWhereNothingPassesHasNoCandidateSite(GameTestHelper helper) {
+    public static void aRegionSearchNamesTheConstraintThatRuledEachSightingOut(GameTestHelper helper) {
         Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(GRID);
-        ConstraintsAndScores impossible = new ConstraintsAndScores(List.of(new Constraint.GroundHeight(10_000, 10_000)), List.of());
+        Constraint anywhere = new Constraint.GroundHeight(-10_000, 10_000);
+        Constraint nowhere = new Constraint.GroundHeight(10_000, 10_000);
 
-        helper.assertValueEqual(CandidateSite.find(new Region(GRID, 0, 0), surveyor, impossible), Optional.empty(), "Candidate Site");
+        RegionSearch search = RegionSearch.of(new Region(GRID, 0, 0), surveyor, new ConstraintsAndScores(List.of(anywhere, nowhere, nowhere), List.of()));
+
+        helper.assertTrue(search.sightings().stream().allMatch(c -> c.ruledOutBy().equals(Optional.of(nowhere)) && !c.refined()), "ruled out by nowhere");
+        helper.assertValueEqual(search.surveys(), List.of(), "Surveys");
+        helper.assertValueEqual(search.candidateSite(), Optional.empty(), "Candidate Site");
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
+    public static void refinementSkipsThePartOfACellInsideTheMargin(GameTestHelper helper) {
+        RegionGrid grid = new RegionGrid(512, 4, 72, 32, 4);
+        Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(grid);
+
+        CandidateSite site = RegionSearch.of(new Region(grid, 0, 0), surveyor, new ConstraintsAndScores(List.of(), List.of())).candidateSite().orElseThrow();
+
+        helper.assertValueEqual(site.pos().getX(), 72, "x");
+        helper.assertValueEqual(site.pos().getZ(), 72, "z");
         helper.succeed();
     }
 }

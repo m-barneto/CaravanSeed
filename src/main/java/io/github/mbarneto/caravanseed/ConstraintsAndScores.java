@@ -8,10 +8,11 @@ import com.mojang.datafixers.util.Pair;
 import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
@@ -41,7 +42,12 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
     }
 
     public boolean passes(Survey survey) {
-        return constraints.stream().allMatch(c -> c.test(survey));
+        return ruledOutBy(survey).isEmpty();
+    }
+
+    /** The first Constraint, in order, that {@code survey} fails. */
+    public Optional<Constraint> ruledOutBy(Survey survey) {
+        return constraints.stream().filter(c -> !c.test(survey)).findFirst();
     }
 
     public double siteScore(Survey survey) {
@@ -50,7 +56,12 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
 
     /** Whether {@code sighting} passes every Constraint that can judge a Sighting. */
     public boolean passes(Sighting sighting) {
-        return constraints.stream().allMatch(c -> !(c instanceof Constraint.JudgesSighting j) || j.test(sighting));
+        return ruledOutBy(sighting).isEmpty();
+    }
+
+    /** The first Constraint, in order, that can judge a Sighting and that {@code sighting} fails. */
+    public Optional<Constraint> ruledOutBy(Sighting sighting) {
+        return constraints.stream().filter(c -> c instanceof Constraint.JudgesSighting j && !j.test(sighting)).findFirst();
     }
 
     /** The weighted sum of every Score that can judge a Sighting; never a Candidate Site's Site Score. */
@@ -58,7 +69,7 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
         return scores.stream().mapToDouble(s -> s instanceof Score.JudgesSighting j ? s.weight() * j.value(sighting) : 0).sum();
     }
 
-    /** Fails on any invalid entry; an entry with {@code "enabled": false} is left out. */
+    /** Fails on any invalid entry; an entry with {@code "enabled": false} is left out. Entries keep the maps' order. */
     static ConstraintsAndScores parse(
             Map<ResourceLocation, JsonElement> constraints,
             Map<ResourceLocation, JsonElement> scores,
@@ -89,7 +100,7 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
      * Loads {@code data/<namespace>/caravanseed/constraint/*.json} and {@code .../score/*.json}. Any invalid
      * file fails the whole load, which keeps the server from starting or, on {@code /reload}, keeps the
      * previous data in force. Registry tags are not bound until the reload ends, so tags are checked against
-     * the ones staged for it.
+     * the ones staged for it. Constraints and Scores are in order of ID.
      */
     static final class Loader extends SimplePreparableReloadListener<Pair<Map<ResourceLocation, JsonElement>, Map<ResourceLocation, JsonElement>>> {
         private final Registry<Biome> biomes;
@@ -112,7 +123,7 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
 
         private static Map<ResourceLocation, JsonElement> read(ResourceManager resources, String kind) {
             FileToIdConverter files = FileToIdConverter.json("caravanseed/" + kind);
-            Map<ResourceLocation, JsonElement> read = new HashMap<>();
+            Map<ResourceLocation, JsonElement> read = new TreeMap<>();
             for (Map.Entry<ResourceLocation, Resource> file : files.listMatchingResources(resources).entrySet()) {
                 try (Reader reader = file.getValue().openAsReader()) {
                     read.put(files.fileToId(file.getKey()), JsonParser.parseReader(reader));
