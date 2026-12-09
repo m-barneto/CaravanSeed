@@ -1,0 +1,87 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+neoForge {
+    version = neo_version
+
+    parchment {
+        minecraftVersion = parchment_minecraft_version
+        mappingsVersion = parchment_mappings_version
+    }
+
+    runs {
+        client {
+            client()
+        }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter {
+            includeGroup 'maven.modrinth'
+        }
+    }
+}
+
+// Bundled and run, never compiled against (ADR-0004).
+def tectonicArtifact = "${tectonic_version}-${modrinth_loader_suffix}"
+def lithostitchedArtifact = "${lithostitched_version}-${modrinth_loader_suffix}"
+dependencies {
+    runtimeOnly "maven.modrinth:tectonic:${tectonicArtifact}"
+    runtimeOnly "maven.modrinth:lithostitched:${lithostitchedArtifact}"
+    jarJar("maven.modrinth:tectonic:${tectonicArtifact}") {
+        version { strictly "[${tectonicArtifact}]" }
+    }
+    jarJar("maven.modrinth:lithostitched:${lithostitchedArtifact}") {
+        version { strictly "[${lithostitchedArtifact}]" }
+    }
+}
+
+processResources {
+    def props = [
+            mod_id               : mod_id,
+            mod_name             : mod_name,
+            mod_license          : mod_license,
+            mod_version          : mod_version,
+            minecraft_version    : minecraft_version,
+            neo_version_range    : neo_version_range,
+            tectonic_version     : tectonic_version,
+            lithostitched_version: lithostitched_version,
+    ]
+    inputs.properties props
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand props
+    }
+}
+
+jar {
+    from('THIRD_PARTY_NOTICES.md')
+}
