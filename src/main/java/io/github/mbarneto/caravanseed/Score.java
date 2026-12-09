@@ -7,25 +7,25 @@ import java.util.function.Function;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.util.Mth;
 
-/** One weighted measure of how desirable a location is, judged from that location's Sample alone. */
+/** One weighted measure of how desirable a location is, judged from that location's Survey alone. */
 public sealed interface Score {
     /** Any number: 0 has no effect, a negative weight is a penalty. */
     double weight();
 
     /** From 0 to 1. */
-    double value(Sample sample);
+    double value(Survey survey);
 
-    /** Whether this can judge a Surface Sample, which holds no biomes beneath; fixed by the kind. */
-    boolean judgesSurface();
+    /** Whether this can judge a Sighting, which holds no biomes beneath; fixed by the kind. */
+    boolean judgesSighting();
 
     record SurfaceBiome(BiomeSet biomes, double weight) implements Score {
         @Override
-        public double value(Sample sample) {
-            return biomes.contains(sample.surfaceBiome()) ? 1 : 0;
+        public double value(Survey survey) {
+            return biomes.contains(survey.surfaceBiome()) ? 1 : 0;
         }
 
         @Override
-        public boolean judgesSurface() {
+        public boolean judgesSighting() {
             return true;
         }
     }
@@ -36,13 +36,32 @@ public sealed interface Score {
      */
     record GroundHeight(int from, int to, double weight) implements Score {
         @Override
-        public double value(Sample sample) {
-            int height = sample.groundHeight() - sample.seaLevel();
+        public double value(Survey survey) {
+            int height = survey.groundHeight() - survey.seaLevel();
             return Mth.clamp((height - from) / (double) (to - from), 0, 1);
         }
 
         @Override
-        public boolean judgesSurface() {
+        public boolean judgesSighting() {
+            return true;
+        }
+    }
+
+    /**
+     * 1 at the centre of the Survey's Region, falling linearly with straight-line distance to 0 at the inner
+     * edge of the Region Margin, and 0 beyond.
+     */
+    record RegionCentre(double weight) implements Score {
+        @Override
+        public double value(Survey survey) {
+            Region region = survey.region();
+            int half = region.grid().size() / 2;
+            double distance = Math.hypot(survey.x() - (region.minBlockX() + half), survey.z() - (region.minBlockZ() + half));
+            return Mth.clamp(1 - distance / (half - region.grid().margin()), 0, 1);
+        }
+
+        @Override
+        public boolean judgesSighting() {
             return true;
         }
     }
@@ -60,6 +79,7 @@ public sealed interface Score {
                 }
                 yield new GroundHeight(from, to, weight);
             }
+            case "region_centre" -> new RegionCentre(weight);
             default -> throw new JsonSyntaxException("Unknown Score type " + type);
         };
     }

@@ -6,21 +6,21 @@ import com.google.gson.JsonSyntaxException;
 import java.util.function.Function;
 import net.minecraft.util.GsonHelper;
 
-/** A rule that disqualifies a location outright, judged from that location's Sample alone. */
+/** A rule that disqualifies a location outright, judged from that location's Survey alone. */
 public sealed interface Constraint {
-    boolean test(Sample sample);
+    boolean test(Survey survey);
 
-    /** Whether this can judge a Surface Sample, which holds no biomes beneath; fixed by the kind. */
-    boolean judgesSurface();
+    /** Whether this can judge a Sighting, which holds no biomes beneath; fixed by the kind. */
+    boolean judgesSighting();
 
     record SurfaceBiome(BiomeSet biomes, boolean in) implements Constraint {
         @Override
-        public boolean test(Sample sample) {
-            return biomes.contains(sample.surfaceBiome()) == in;
+        public boolean test(Survey survey) {
+            return biomes.contains(survey.surfaceBiome()) == in;
         }
 
         @Override
-        public boolean judgesSurface() {
+        public boolean judgesSighting() {
             return true;
         }
     }
@@ -31,15 +31,15 @@ public sealed interface Constraint {
      */
     record BiomeBeneath(BiomeSet biomes, boolean in, int minDepth, int maxDepth) implements Constraint {
         @Override
-        public boolean test(Sample sample) {
-            return sample.beneath().stream().anyMatch(b -> {
-                int depth = sample.groundHeight() - b.highestY();
+        public boolean test(Survey survey) {
+            return survey.beneath().stream().anyMatch(b -> {
+                int depth = survey.groundHeight() - b.highestY();
                 return depth >= minDepth && depth <= maxDepth && biomes.contains(b.biome());
             }) == in;
         }
 
         @Override
-        public boolean judgesSurface() {
+        public boolean judgesSighting() {
             return false;
         }
     }
@@ -47,13 +47,13 @@ public sealed interface Constraint {
     /** Heights are relative to sea level; both bounds are inclusive. */
     record GroundHeight(int min, int max) implements Constraint {
         @Override
-        public boolean test(Sample sample) {
-            int height = sample.groundHeight() - sample.seaLevel();
+        public boolean test(Survey survey) {
+            int height = survey.groundHeight() - survey.seaLevel();
             return height >= min && height <= max;
         }
 
         @Override
-        public boolean judgesSurface() {
+        public boolean judgesSighting() {
             return true;
         }
     }

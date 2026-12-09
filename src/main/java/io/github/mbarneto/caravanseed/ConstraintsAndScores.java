@@ -40,12 +40,12 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
         inForce = loaded;
     }
 
-    public boolean passes(Sample sample) {
-        return constraints.stream().allMatch(c -> c.test(sample));
+    public boolean passes(Survey survey) {
+        return constraints.stream().allMatch(c -> c.test(survey));
     }
 
-    public double siteScore(Sample sample) {
-        return scores.stream().mapToDouble(s -> s.weight() * s.value(sample)).sum();
+    public double siteScore(Survey survey) {
+        return scores.stream().mapToDouble(s -> s.weight() * s.value(survey)).sum();
     }
 
     /** Fails on any invalid entry; an entry with {@code "enabled": false} is left out. */

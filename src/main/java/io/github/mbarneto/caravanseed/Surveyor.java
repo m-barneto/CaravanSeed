@@ -10,29 +10,31 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 
-/** Takes Samples from a level's generator and biome source without loading or generating chunks (ADR-0001). */
-public final class Sampler {
+/** Takes Surveys from a level's generator and biome source without loading or generating chunks (ADR-0001). */
+public final class Surveyor {
     private final ChunkGenerator generator;
     private final RandomState randomState;
     private final LevelHeightAccessor heights;
+    private final RegionGrid grid;
 
-    public Sampler(ChunkGenerator generator, RandomState randomState, LevelHeightAccessor heights) {
+    public Surveyor(ChunkGenerator generator, RandomState randomState, LevelHeightAccessor heights, RegionGrid grid) {
         this.generator = generator;
         this.randomState = randomState;
         this.heights = heights;
+        this.grid = grid;
     }
 
-    public Sample sample(int x, int z) {
+    public Survey survey(int x, int z) {
         int ground = generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heights, randomState);
         Holder<Biome> surface = biomeAt(x, ground, z);
-        List<Sample.Beneath> beneath = new ArrayList<>();
+        List<Survey.Beneath> beneath = new ArrayList<>();
         for (int y = ground - 16; y >= heights.getMinBuildHeight(); y -= 16) {
             Holder<Biome> biome = biomeAt(x, y, z);
             if (!biome.equals(surface) && beneath.stream().noneMatch(b -> b.biome().equals(biome))) {
-                beneath.add(new Sample.Beneath(biome, y));
+                beneath.add(new Survey.Beneath(biome, y));
             }
         }
-        return new Sample(ground, generator.getSeaLevel(), surface, List.copyOf(beneath));
+        return new Survey(grid.regionAt(x, z), x, z, ground, generator.getSeaLevel(), surface, List.copyOf(beneath));
     }
 
     private Holder<Biome> biomeAt(int x, int y, int z) {

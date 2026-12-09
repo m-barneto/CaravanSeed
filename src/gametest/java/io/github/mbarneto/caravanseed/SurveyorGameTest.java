@@ -39,7 +39,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder("caravanseed")
 @PrefixGameTestTemplate(false)
-public final class SamplerGameTest {
+public final class SurveyorGameTest {
     private static final StructureManager NO_STRUCTURES = new StructureManager(null, null, null) {
         @Override
         public List<StructureStart> startsForStructure(ChunkPos chunkPos, Predicate<Structure> structurePredicate) {
@@ -51,25 +51,18 @@ public final class SamplerGameTest {
     // and runs its biome and noise stages on fresh chunks. Surface rules and carvers run later and can
     // change the ground, so the chunk is compared before them. Any small vanilla template will do here.
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void sampleMatchesGeneratedChunks(GameTestHelper helper) {
+    public static void surveyMatchesGeneratedChunks(GameTestHelper helper) {
         RegistryAccess registries = helper.getLevel().registryAccess();
-        LevelStem overworld = registries.registryOrThrow(Registries.WORLD_PRESET)
-                .getOrThrow(WorldPresets.NORMAL)
-                .overworld()
-                .orElseThrow();
+        Overworld overworld = Overworld.of(helper);
         ChunkGenerator generator = overworld.generator();
-        DimensionType type = overworld.type().value();
-        LevelHeightAccessor heights = LevelHeightAccessor.create(type.minY(), type.height());
-        RandomState randomState = RandomState.create(
-                ((NoiseBasedChunkGenerator) generator).generatorSettings().value(),
-                registries.lookupOrThrow(Registries.NOISE),
-                helper.getLevel().getSeed());
+        LevelHeightAccessor heights = overworld.heights();
+        RandomState randomState = overworld.randomState();
         List<Pair<Climate.ParameterPoint, Holder<Biome>>> climates = registries
                 .registryOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST)
                 .getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD)
                 .parameters()
                 .values();
-        Sampler sampler = new Sampler(generator, randomState, heights);
+        Surveyor surveyor = overworld.surveyor(new RegionGrid(512, 4, 64));
 
         for (int i = 0; i < 4; i++) {
             for (int j = 0; j < 4; j++) {
@@ -83,34 +76,56 @@ public final class SamplerGameTest {
                     for (int lz = 0; lz < 16; lz++) {
                         int x = pos.getBlockX(lx);
                         int z = pos.getBlockZ(lz);
-                        String at = "Sample at " + x + ", " + z;
-                        Sample sample = sampler.sample(x, z);
+                        String at = "Survey at " + x + ", " + z;
+                        Survey survey = surveyor.survey(x, z);
                         int ground = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, lx, lz) + 1;
-                        helper.assertValueEqual(sample.groundHeight(), ground, at + " ground height");
+                        helper.assertValueEqual(survey.groundHeight(), ground, at + " ground height");
                         helper.assertTrue(
-                                biomesTheChunkCouldHave(chunk, randomState, climates, x, ground, z).contains(sample.surfaceBiome()),
-                                at + " surface biome " + sample.surfaceBiome().getRegisteredName());
+                                biomesTheChunkCouldHave(chunk, randomState, climates, x, ground, z).contains(survey.surfaceBiome()),
+                                at + " surface biome " + survey.surfaceBiome().getRegisteredName());
 
-                        // Rebuild the beneath list from the chunk, letting each Y take the biome the Sample
+                        // Rebuild the beneath list from the chunk, letting each Y take the biome the Survey
                         // claimed for it when the chunk could have had that one too.
-                        Set<Holder<Biome>> seen = new HashSet<>(Set.of(sample.surfaceBiome()));
-                        List<Sample.Beneath> rebuilt = new ArrayList<>();
+                        Set<Holder<Biome>> seen = new HashSet<>(Set.of(survey.surfaceBiome()));
+                        List<Survey.Beneath> rebuilt = new ArrayList<>();
                         for (int y = ground - 16; y >= heights.getMinBuildHeight(); y -= 16) {
                             Set<Holder<Biome>> allowed = biomesTheChunkCouldHave(chunk, randomState, climates, x, y, z);
                             int readY = y;
-                            Optional<Sample.Beneath> claimed = sample.beneath().stream().filter(b -> b.highestY() == readY).findFirst();
+                            Optional<Survey.Beneath> claimed = survey.beneath().stream().filter(b -> b.highestY() == readY).findFirst();
                             if (claimed.isPresent() && allowed.contains(claimed.get().biome()) && seen.add(claimed.get().biome())) {
                                 rebuilt.add(claimed.get());
                             } else if (Collections.disjoint(allowed, seen)) {
                                 helper.fail(at + " misses the biome at Y " + y);
                             }
                         }
-                        helper.assertValueEqual(sample.beneath(), rebuilt, at + " biomes beneath");
+                        helper.assertValueEqual(survey.beneath(), rebuilt, at + " biomes beneath");
                     }
                 }
             }
         }
         helper.succeed();
+    }
+
+    /** The overworld a normal (Tectonic) world gets, built from the game test world's registries and seed. */
+    record Overworld(ChunkGenerator generator, RandomState randomState, LevelHeightAccessor heights) {
+        static Overworld of(GameTestHelper helper) {
+            RegistryAccess registries = helper.getLevel().registryAccess();
+            LevelStem overworld = registries.registryOrThrow(Registries.WORLD_PRESET)
+                    .getOrThrow(WorldPresets.NORMAL)
+                    .overworld()
+                    .orElseThrow();
+            ChunkGenerator generator = overworld.generator();
+            DimensionType type = overworld.type().value();
+            RandomState randomState = RandomState.create(
+                    ((NoiseBasedChunkGenerator) generator).generatorSettings().value(),
+                    registries.lookupOrThrow(Registries.NOISE),
+                    helper.getLevel().getSeed());
+            return new Overworld(generator, randomState, LevelHeightAccessor.create(type.minY(), type.height()));
+        }
+
+        Surveyor surveyor(RegionGrid grid) {
+            return new Surveyor(generator, randomState, heights, grid);
+        }
     }
 
     // Minecraft breaks a tie between equally near biomes by whichever it found last on that thread,
