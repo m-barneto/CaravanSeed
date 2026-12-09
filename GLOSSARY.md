@@ -16,7 +16,7 @@ _Avoid_: Spawnpoint generator, seed finder
 A fixed square cell of the world grid; each Region holds at most one Candidate Site.
 
 **Candidate Site**:
-The best-scoring location found in a Region that passes every Constraint, determined by the world seed and the Region alone. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
+The location with the highest Site Score found in a Region that passes every Constraint, determined by the world seed, the Region, and the Constraints and Scores in force. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
 _Avoid_: Potential spawn, seed point
 
 **Claimed**:
@@ -42,11 +42,15 @@ The lighter reading taken where a full Sample is not yet needed: the height of t
 _Avoid_: Coarse sample, partial Sample
 
 **Constraint**:
-A rule that disqualifies a location from being a Start Site outright (e.g. "not in an ocean").
+A rule that disqualifies a location from being a Start Site outright (e.g. "not in an ocean"), judged from that location's Sample alone.
 _Avoid_: Filter
 
 **Score**:
-A weighted measure of how desirable a location is as a Start Site, used to rank locations that pass every Constraint.
+One weighted measure, from 0 to 1, of how desirable a location is as a Start Site, judged from that location's Sample alone.
+
+**Site Score**:
+The weighted sum of every Score at a location, used to rank locations that pass every Constraint.
+_Avoid_: Total score, fitness
 
 **Site Map**:
 A top-down image of a seed's biomes with its Regions, Candidate Sites and Scores drawn over it, used to tune Constraints and Scores.
