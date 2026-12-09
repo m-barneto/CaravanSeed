@@ -62,7 +62,7 @@ public final class SurveyorGameTest {
                 .getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD)
                 .parameters()
                 .values();
-        Surveyor surveyor = overworld.surveyor(new RegionGrid(512, 4, 64));
+        Surveyor surveyor = overworld.surveyor(new RegionGrid(512, 4, 64, 32, 4));
 
         for (int i = 0; i < 4; i++) {
             for (int j = 0; j < 4; j++) {
@@ -79,14 +79,14 @@ public final class SurveyorGameTest {
                         String at = "Survey at " + x + ", " + z;
                         Survey survey = surveyor.survey(x, z);
                         int ground = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, lx, lz) + 1;
-                        helper.assertValueEqual(survey.groundHeight(), ground, at + " ground height");
+                        helper.assertValueEqual(survey.sighting().groundHeight(), ground, at + " ground height");
                         helper.assertTrue(
-                                biomesTheChunkCouldHave(chunk, randomState, climates, x, ground, z).contains(survey.surfaceBiome()),
-                                at + " surface biome " + survey.surfaceBiome().getRegisteredName());
+                                biomesTheChunkCouldHave(chunk, randomState, climates, x, ground, z).contains(survey.sighting().surfaceBiome()),
+                                at + " surface biome " + survey.sighting().surfaceBiome().getRegisteredName());
 
                         // Rebuild the beneath list from the chunk, letting each Y take the biome the Survey
                         // claimed for it when the chunk could have had that one too.
-                        Set<Holder<Biome>> seen = new HashSet<>(Set.of(survey.surfaceBiome()));
+                        Set<Holder<Biome>> seen = new HashSet<>(Set.of(survey.sighting().surfaceBiome()));
                         List<Survey.Beneath> rebuilt = new ArrayList<>();
                         for (int y = ground - 16; y >= heights.getMinBuildHeight(); y -= 16) {
                             Set<Holder<Biome>> allowed = biomesTheChunkCouldHave(chunk, randomState, climates, x, y, z);

@@ -23,7 +23,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ConstraintsAndScoresGameTest {
     private static final int SEA_LEVEL = 63;
-    private static final RegionGrid GRID = new RegionGrid(512, 4, 64);
+    private static final RegionGrid GRID = new RegionGrid(512, 4, 64, 32, 4);
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
     public static void surfaceBiomeConstraintJudgesTheSurfaceBiome(GameTestHelper helper) {
@@ -34,7 +34,7 @@ public final class ConstraintsAndScoresGameTest {
         helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, 70)), "plains passes");
         helper.assertFalse(data.passes(survey(helper, Biomes.DEEP_OCEAN, 70)), "an ocean fails not_in");
         helper.assertFalse(data.passes(survey(helper, Biomes.DESERT, 70)), "a desert fails in");
-        helper.assertTrue(data.constraints().stream().allMatch(Constraint::judgesSighting), "surface_biome judges a Sighting");
+        helper.assertTrue(data.constraints().stream().allMatch(c -> c instanceof Constraint.JudgesSighting), "surface_biome judges a Sighting");
         helper.succeed();
     }
 
@@ -56,7 +56,7 @@ public final class ConstraintsAndScoresGameTest {
                 "only lush caves count for in");
         helper.assertTrue(lushCaves.passes(survey(helper, Biomes.PLAINS, 70, new Survey.Beneath(biome(helper, Biomes.LUSH_CAVES), 30))),
                 "lush caves 40 down passes");
-        helper.assertFalse(noDeepDark.constraints().getFirst().judgesSighting(), "biome_beneath needs a full Survey");
+        helper.assertFalse(noDeepDark.constraints().getFirst() instanceof Constraint.JudgesSighting, "biome_beneath needs a full Survey");
         helper.succeed();
     }
 
@@ -69,7 +69,7 @@ public final class ConstraintsAndScoresGameTest {
         helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 1)), "min is inclusive");
         helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 20)), "max is inclusive");
         helper.assertFalse(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 21)), "above max fails");
-        helper.assertTrue(data.constraints().getFirst().judgesSighting(), "ground_height judges a Sighting");
+        helper.assertTrue(data.constraints().getFirst() instanceof Constraint.JudgesSighting, "ground_height judges a Sighting");
         helper.succeed();
     }
 
@@ -83,7 +83,7 @@ public final class ConstraintsAndScoresGameTest {
         helper.assertValueEqual(data.siteScore(survey(helper, Biomes.PLAINS, 70)), 2.5, "plains");
         helper.assertValueEqual(data.siteScore(survey(helper, Biomes.FOREST, 70)), -1.0, "forest");
         helper.assertValueEqual(data.siteScore(survey(helper, Biomes.DESERT, 70)), 0.0, "desert");
-        helper.assertTrue(data.scores().stream().allMatch(Score::judgesSighting), "surface_biome judges a Sighting");
+        helper.assertTrue(data.scores().stream().allMatch(s -> s instanceof Score.JudgesSighting), "surface_biome judges a Sighting");
         helper.succeed();
     }
 
@@ -98,7 +98,7 @@ public final class ConstraintsAndScoresGameTest {
         helper.assertValueEqual(higher.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 10)), 0.25, "a quarter of the way");
         helper.assertValueEqual(higher.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 50)), 1.0, "above to");
         helper.assertValueEqual(lower.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 10)), 0.75, "from above to prefers lower ground");
-        helper.assertTrue(higher.scores().getFirst().judgesSighting(), "ground_height judges a Sighting");
+        helper.assertTrue(higher.scores().getFirst() instanceof Score.JudgesSighting, "ground_height judges a Sighting");
         helper.succeed();
     }
 
@@ -111,7 +111,25 @@ public final class ConstraintsAndScoresGameTest {
         helper.assertValueEqual(data.siteScore(survey(helper, 256 - 192, 256)), 0.0, "margin's inner edge");
         helper.assertValueEqual(data.siteScore(survey(helper, 64, 64)), 0.0, "corner beyond the inner edge");
         helper.assertValueEqual(data.siteScore(survey(helper, -256, -256 + 96)), 0.5, "halfway in a negative Region");
-        helper.assertTrue(data.scores().getFirst().judgesSighting(), "region_centre judges a Sighting");
+        helper.assertTrue(data.scores().getFirst() instanceof Score.JudgesSighting, "region_centre judges a Sighting");
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
+    public static void aSightingIsJudgedOnlyByTheRulesThatCanJudgeIt(GameTestHelper helper) {
+        ConstraintsAndScores data = parse(helper,
+                Map.of(
+                        "not_ocean", "{\"type\": \"surface_biome\", \"not_in\": \"#minecraft:is_ocean\"}",
+                        "lush_caves", "{\"type\": \"biome_beneath\", \"in\": \"minecraft:lush_caves\"}"),
+                Map.of(
+                        "likes_plains", "{\"type\": \"surface_biome\", \"biomes\": \"minecraft:plains\", \"weight\": 2.5}",
+                        "higher", "{\"type\": \"ground_height\", \"from\": 0, \"to\": 40, \"weight\": 1}"));
+        Sighting plains = survey(helper, Biomes.PLAINS, SEA_LEVEL + 10).sighting();
+
+        helper.assertTrue(data.passes(plains), "plains passes, the biome_beneath Constraint waiting for a Survey");
+        helper.assertFalse(data.passes(new Survey(plains, List.of())), "the Survey of the same location fails biome_beneath");
+        helper.assertFalse(data.passes(survey(helper, Biomes.DEEP_OCEAN, SEA_LEVEL + 10).sighting()), "an ocean fails");
+        helper.assertValueEqual(data.estimate(plains), 2.75, "Estimate");
         helper.succeed();
     }
 
@@ -175,11 +193,11 @@ public final class ConstraintsAndScoresGameTest {
     }
 
     private static Survey survey(GameTestHelper helper, ResourceKey<Biome> surface, int groundHeight, Survey.Beneath... beneath) {
-        return new Survey(GRID.regionAt(0, 0), 0, 0, groundHeight, SEA_LEVEL, biome(helper, surface), List.of(beneath));
+        return new Survey(new Sighting(GRID.regionAt(0, 0), 0, 0, groundHeight, SEA_LEVEL, biome(helper, surface)), List.of(beneath));
     }
 
     private static Survey survey(GameTestHelper helper, int x, int z) {
-        return new Survey(GRID.regionAt(x, z), x, z, SEA_LEVEL + 1, SEA_LEVEL, biome(helper, Biomes.PLAINS), List.of());
+        return new Survey(new Sighting(GRID.regionAt(x, z), x, z, SEA_LEVEL + 1, SEA_LEVEL, biome(helper, Biomes.PLAINS)), List.of());
     }
 
     private static Holder<Biome> biome(GameTestHelper helper, ResourceKey<Biome> key) {

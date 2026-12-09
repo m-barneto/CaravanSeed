@@ -48,6 +48,16 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
         return scores.stream().mapToDouble(s -> s.weight() * s.value(survey)).sum();
     }
 
+    /** Whether {@code sighting} passes every Constraint that can judge a Sighting. */
+    public boolean passes(Sighting sighting) {
+        return constraints.stream().allMatch(c -> !(c instanceof Constraint.JudgesSighting j) || j.test(sighting));
+    }
+
+    /** The weighted sum of every Score that can judge a Sighting; never a Candidate Site's Site Score. */
+    public double estimate(Sighting sighting) {
+        return scores.stream().mapToDouble(s -> s instanceof Score.JudgesSighting j ? s.weight() * j.value(sighting) : 0).sum();
+    }
+
     /** Fails on any invalid entry; an entry with {@code "enabled": false} is left out. */
     static ConstraintsAndScores parse(
             Map<ResourceLocation, JsonElement> constraints,

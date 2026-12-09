@@ -10,18 +10,20 @@ import net.minecraft.util.GsonHelper;
 public sealed interface Constraint {
     boolean test(Survey survey);
 
-    /** Whether this can judge a Sighting, which holds no biomes beneath; fixed by the kind. */
-    boolean judgesSighting();
+    /** A Constraint that can judge a Sighting, which holds no biomes beneath; fixed by the kind. */
+    sealed interface JudgesSighting extends Constraint {
+        boolean test(Sighting sighting);
 
-    record SurfaceBiome(BiomeSet biomes, boolean in) implements Constraint {
         @Override
-        public boolean test(Survey survey) {
-            return biomes.contains(survey.surfaceBiome()) == in;
+        default boolean test(Survey survey) {
+            return test(survey.sighting());
         }
+    }
 
+    record SurfaceBiome(BiomeSet biomes, boolean in) implements JudgesSighting {
         @Override
-        public boolean judgesSighting() {
-            return true;
+        public boolean test(Sighting sighting) {
+            return biomes.contains(sighting.surfaceBiome()) == in;
         }
     }
 
@@ -33,28 +35,18 @@ public sealed interface Constraint {
         @Override
         public boolean test(Survey survey) {
             return survey.beneath().stream().anyMatch(b -> {
-                int depth = survey.groundHeight() - b.highestY();
+                int depth = survey.sighting().groundHeight() - b.highestY();
                 return depth >= minDepth && depth <= maxDepth && biomes.contains(b.biome());
             }) == in;
-        }
-
-        @Override
-        public boolean judgesSighting() {
-            return false;
         }
     }
 
     /** Heights are relative to sea level; both bounds are inclusive. */
-    record GroundHeight(int min, int max) implements Constraint {
+    record GroundHeight(int min, int max) implements JudgesSighting {
         @Override
-        public boolean test(Survey survey) {
-            int height = survey.groundHeight() - survey.seaLevel();
+        public boolean test(Sighting sighting) {
+            int height = sighting.groundHeight() - sighting.seaLevel();
             return height >= min && height <= max;
-        }
-
-        @Override
-        public boolean judgesSighting() {
-            return true;
         }
     }
 

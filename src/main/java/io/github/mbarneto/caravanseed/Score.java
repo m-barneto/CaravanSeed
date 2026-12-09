@@ -15,18 +15,20 @@ public sealed interface Score {
     /** From 0 to 1. */
     double value(Survey survey);
 
-    /** Whether this can judge a Sighting, which holds no biomes beneath; fixed by the kind. */
-    boolean judgesSighting();
+    /** A Score that can judge a Sighting, which holds no biomes beneath; fixed by the kind. */
+    sealed interface JudgesSighting extends Score {
+        double value(Sighting sighting);
 
-    record SurfaceBiome(BiomeSet biomes, double weight) implements Score {
         @Override
-        public double value(Survey survey) {
-            return biomes.contains(survey.surfaceBiome()) ? 1 : 0;
+        default double value(Survey survey) {
+            return value(survey.sighting());
         }
+    }
 
+    record SurfaceBiome(BiomeSet biomes, double weight) implements JudgesSighting {
         @Override
-        public boolean judgesSighting() {
-            return true;
+        public double value(Sighting sighting) {
+            return biomes.contains(sighting.surfaceBiome()) ? 1 : 0;
         }
     }
 
@@ -34,35 +36,25 @@ public sealed interface Score {
      * 0 at {@code from} and 1 at {@code to}, heights relative to sea level, linear between and clamped
      * outside; {@code from} above {@code to} prefers lower ground.
      */
-    record GroundHeight(int from, int to, double weight) implements Score {
+    record GroundHeight(int from, int to, double weight) implements JudgesSighting {
         @Override
-        public double value(Survey survey) {
-            int height = survey.groundHeight() - survey.seaLevel();
+        public double value(Sighting sighting) {
+            int height = sighting.groundHeight() - sighting.seaLevel();
             return Mth.clamp((height - from) / (double) (to - from), 0, 1);
-        }
-
-        @Override
-        public boolean judgesSighting() {
-            return true;
         }
     }
 
     /**
-     * 1 at the centre of the Survey's Region, falling linearly with straight-line distance to 0 at the inner
+     * 1 at the centre of the Sighting's Region, falling linearly with straight-line distance to 0 at the inner
      * edge of the Region Margin, and 0 beyond.
      */
-    record RegionCentre(double weight) implements Score {
+    record RegionCentre(double weight) implements JudgesSighting {
         @Override
-        public double value(Survey survey) {
-            Region region = survey.region();
+        public double value(Sighting sighting) {
+            Region region = sighting.region();
             int half = region.grid().size() / 2;
-            double distance = Math.hypot(survey.x() - (region.minBlockX() + half), survey.z() - (region.minBlockZ() + half));
+            double distance = Math.hypot(sighting.x() - (region.minBlockX() + half), sighting.z() - (region.minBlockZ() + half));
             return Mth.clamp(1 - distance / (half - region.grid().margin()), 0, 1);
-        }
-
-        @Override
-        public boolean judgesSighting() {
-            return true;
         }
     }
 
