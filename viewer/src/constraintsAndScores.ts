@@ -8,7 +8,11 @@ export type Constraint = { id: string } & (
 	| { judgesSighting: true, test(sighting: Sighting): boolean }
 	| { judgesSighting: false, test(survey: Survey): boolean })
 
-export type Score = { weight: number, value(sighting: Sighting): number }
+export type Score = { id: string, weight: number, value(sighting: Sighting): number }
+
+export type ConstraintVerdict = { id: string, passed: boolean }
+
+export type ScoreTerm = { id: string, value: number, weight: number }
 
 export type ConstraintsAndScores = { constraints: Constraint[], scores: Score[] }
 
@@ -20,6 +24,14 @@ export function ruledOutBy(data: ConstraintsAndScores, survey: Survey): string |
 export function ruledOutBySighting(data: ConstraintsAndScores, sighting: Sighting): string | null {
 	const failed = data.constraints.find(c => c.judgesSighting && !c.test(sighting))
 	return failed?.id ?? null
+}
+
+export function constraintVerdicts(data: ConstraintsAndScores, survey: Survey): ConstraintVerdict[] {
+	return data.constraints.map(c => ({ id: c.id, passed: c.judgesSighting ? c.test(survey.sighting) : c.test(survey) }))
+}
+
+export function scoreTerms(data: ConstraintsAndScores, sighting: Sighting): ScoreTerm[] {
+	return data.scores.map(score => ({ id: score.id, value: score.value(sighting), weight: score.weight }))
 }
 
 export function siteScore(data: ConstraintsAndScores, survey: Survey): number {
@@ -45,7 +57,7 @@ export function parseConstraintsAndScores(constraints: Record<string, unknown>, 
 	const biomeSet = (json: unknown) => parseBiomeSet(json, registry)
 	return {
 		constraints: parseEntries('Constraint', constraints, (id, json) => parseConstraint(id, json, biomeSet)),
-		scores: parseEntries('Score', scores, (_, json) => parseScore(json, biomeSet)),
+		scores: parseEntries('Score', scores, (id, json) => parseScore(id, json, biomeSet)),
 	}
 }
 
@@ -123,13 +135,13 @@ function inOrNotIn(json: JsonObject) {
 	return isIn
 }
 
-function parseScore(json: JsonObject, biomeSet: (json: unknown) => BiomeSet): Score {
+function parseScore(id: string, json: JsonObject, biomeSet: (json: unknown) => BiomeSet): Score {
 	const type = readString(json, 'type')
 	const weight = readNumber(json, 'weight')
 	switch (type) {
 		case 'surface_biome': {
 			const biomes = biomeSet(json.biomes)
-			return { weight, value: sighting => biomes(sighting.surfaceBiome) ? 1 : 0 }
+			return { id, weight, value: sighting => biomes(sighting.surfaceBiome) ? 1 : 0 }
 		}
 		case 'ground_height': {
 			const from = readInt(json, 'from')
@@ -137,10 +149,11 @@ function parseScore(json: JsonObject, biomeSet: (json: unknown) => BiomeSet): Sc
 			if (from === to) {
 				throw new Error('from and to must differ')
 			}
-			return { weight, value: sighting => clamp01((sighting.groundHeight - sighting.seaLevel - from) / (to - from)) }
+			return { id, weight, value: sighting => clamp01((sighting.groundHeight - sighting.seaLevel - from) / (to - from)) }
 		}
 		case 'region_centre':
 			return {
+				id,
 				weight,
 				value: sighting => {
 					const { region } = sighting

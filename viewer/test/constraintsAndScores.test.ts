@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { parseConstraintsAndScores, ruledOutBySighting } from '../src/constraintsAndScores.js'
+import { constraintVerdicts, parseConstraintsAndScores, ruledOutBySighting, scoreTerms, siteScore } from '../src/constraintsAndScores.js'
 import { createRegionGrid, regionAt } from '../src/regionGrid.js'
 import type { Sighting } from '../src/surveyor.js'
 
@@ -29,5 +29,23 @@ describe('parseConstraintsAndScores', () => {
 		['a Score with from equal to to', {}, { 'x:a': { type: 'ground_height', from: 1, to: 1, weight: 1 } }],
 	])('fails the whole parse on %s', (_, constraints, scores) => {
 		expect(() => parseConstraintsAndScores({ 'x:valid': deep, ...constraints }, scores, registry)).toThrow(/Invalid (Constraint|Score) x:a/)
+	})
+})
+
+describe('the per-Score breakdown and Constraint verdicts', () => {
+	const data = parseConstraintsAndScores(
+		{ 'x:not_ocean': { type: 'surface_biome', not_in: '#is_ocean' }, 'x:deep': deep, 'x:no_ocean_beneath': { type: 'biome_beneath', not_in: 'ocean' } },
+		{ 'x:ocean': { type: 'surface_biome', biomes: 'ocean', weight: 0.25 }, 'x:centre': { type: 'region_centre', weight: 0.5 }, 'x:low': { type: 'ground_height', from: 0, to: -46, weight: 2 } },
+		registry)
+	const survey = { sighting: { ...deepOcean, x: 112, z: 256 }, beneath: [{ biome: 'minecraft:plains', highestY: 24 }], biomeTie: false }
+
+	test('names each Score with its value and weight, summing to the Site Score', () => {
+		const terms = scoreTerms(data, survey.sighting)
+		expect(terms).toEqual([{ id: 'x:centre', value: 0.25, weight: 0.5 }, { id: 'x:low', value: 0.5, weight: 2 }, { id: 'x:ocean', value: 1, weight: 0.25 }])
+		expect(terms.reduce((sum, term) => sum + term.value * term.weight, 0)).toBe(siteScore(data, survey))
+	})
+
+	test('judges every Constraint, not only the first that fails', () => {
+		expect(constraintVerdicts(data, survey)).toEqual([{ id: 'x:deep', passed: false }, { id: 'x:no_ocean_beneath', passed: true }, { id: 'x:not_ocean', passed: false }])
 	})
 })

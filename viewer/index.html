@@ -4,14 +4,30 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>Site Map Viewer</title>
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 	<style>
 		html, body, #map { height: 100%; margin: 0; }
 		#map { background: #000; }
+		.biome-tiles canvas { image-rendering: pixelated; }
 		.error { padding: 1em; font: 16px sans-serif; color: #b00; }
+		.panel { position: absolute; left: 10px; z-index: 1000; background: rgba(255, 255, 255, 0.92); font: 12px sans-serif; padding: 6px 10px; border-radius: 4px; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4); }
+		#status { bottom: 10px; max-width: 40%; }
+		#inspector { top: 80px; width: 340px; max-height: calc(100% - 140px); overflow: auto; }
+		#inspector h3, #inspector h4 { margin: 6px 0 4px; }
+		#inspector p, #inspector ul { margin: 4px 0; }
+		#inspector ul { padding-left: 16px; }
+		#inspector .fail { color: #b00; font-weight: bold; }
+		#inspector .tie { color: #a0158a; }
+		#inspector table, .leaflet-tooltip table { border-collapse: collapse; }
+		#inspector td, #inspector th, .leaflet-tooltip td, .leaflet-tooltip th { padding: 1px 6px 1px 0; text-align: left; }
+		.legend { background: rgba(255, 255, 255, 0.92); padding: 6px 8px; font: 12px sans-serif; border-radius: 4px; }
+		.legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: middle; box-sizing: border-box; }
 	</style>
 </head>
 <body>
 	<div id="map"></div>
+	<div id="status" class="panel"></div>
+	<div id="inspector" class="panel" hidden></div>
 	<script type="module" src="/src/main.ts"></script>
 </body>
 </html>

@@ -1,47 +1,60 @@
-import type { TileRequest, TileResponse } from './tileWorker.js'
+type Failure = { error: string }
 
-type Job = { request: TileRequest, resolve: (pixels: Uint8ClampedArray<ArrayBuffer>) => void, reject: (error: Error) => void, cancelled: boolean }
+type Job<Request, Result> = { request: Request, resolve: (result: Result) => void, reject: (error: Error) => void, cancelled: boolean }
 
-export type TileJob = { promise: Promise<Uint8ClampedArray<ArrayBuffer>>, cancel(): void }
+export type PoolJob<Result> = { promise: Promise<Result>, cancel(): void }
 
-export class TilePool {
+export class WorkerPool<Request, Result extends object> {
 	private readonly idleWorkers: Worker[] = []
-	private readonly queue: Job[] = []
-	private readonly running = new Map<Worker, Job>()
+	private readonly queue: Job<Request, Result>[] = []
+	private readonly running = new Map<Worker, Job<Request, Result>>()
+	private workerCount = 0
 
-	constructor(workerCount: number) {
-		for (let i = 0; i < workerCount; i++) {
-			const worker = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' })
-			worker.onmessage = (event: MessageEvent<TileResponse>) => this.finish(worker, event.data)
-			worker.onerror = event => this.running.get(worker)?.reject(new Error(`Tile worker failed: ${event.message ?? 'it could not load'}`))
-			this.idleWorkers.push(worker)
-		}
-	}
+	constructor(private readonly createWorker: () => Worker, private readonly maxWorkers: number) {}
 
-	render(request: TileRequest): TileJob {
-		let job!: Job
-		const promise = new Promise<Uint8ClampedArray<ArrayBuffer>>((resolve, reject) => {
+	run(request: Request, { urgent = false } = {}): PoolJob<Result> {
+		let job!: Job<Request, Result>
+		const promise = new Promise<Result>((resolve, reject) => {
 			job = { request, resolve, reject, cancelled: false }
 		})
-		this.queue.push(job)
+		if (urgent) this.queue.unshift(job)
+		else this.queue.push(job)
 		this.dispatch()
 		return { promise, cancel: () => { job.cancelled = true } }
 	}
 
-	private finish(worker: Worker, response: TileResponse) {
+	private spawn() {
+		const worker = this.createWorker()
+		this.workerCount++
+		worker.onmessage = (event: MessageEvent<Result | Failure>) => this.finish(worker, event.data)
+		worker.onerror = event => this.replace(worker, new Error(`Worker failed: ${event.message || 'it could not load'}`))
+		return worker
+	}
+
+	private finish(worker: Worker, response: Result | Failure) {
 		const job = this.running.get(worker)!
 		this.running.delete(worker)
 		this.idleWorkers.push(worker)
 		if ('error' in response) job.reject(new Error(response.error))
-		else job.resolve(response.pixels)
+		else job.resolve(response)
+		this.dispatch()
+	}
+
+	private replace(worker: Worker, error: Error) {
+		worker.terminate()
+		this.workerCount--
+		const idleIndex = this.idleWorkers.indexOf(worker)
+		if (idleIndex >= 0) this.idleWorkers.splice(idleIndex, 1)
+		this.running.get(worker)?.reject(error)
+		this.running.delete(worker)
 		this.dispatch()
 	}
 
 	private dispatch() {
-		while (this.idleWorkers.length > 0) {
+		while (this.idleWorkers.length > 0 || this.workerCount < this.maxWorkers) {
 			const job = this.nextLiveJob()
 			if (!job) return
-			const worker = this.idleWorkers.pop()!
+			const worker = this.idleWorkers.pop() ?? this.spawn()
 			this.running.set(worker, job)
 			worker.postMessage(job.request)
 		}

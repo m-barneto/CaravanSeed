@@ -6,6 +6,13 @@ test('the view survives a round trip through the URL', () => {
 	expect(parseViewState(`?${formatViewState(view)}`)).toEqual(view)
 })
 
+test('zooms closer than the closest tile zoom survive a round trip', () => {
+	for (const zoom of [-1, 0]) {
+		const view = { seed: 12345n, x: -256, z: -256, zoom }
+		expect(parseViewState(`?${formatViewState(view)}`)).toEqual(view)
+	}
+})
+
 test('missing parameters fall back to the default view', () => {
 	expect(parseViewState('')).toEqual(DEFAULT_VIEW)
 })
