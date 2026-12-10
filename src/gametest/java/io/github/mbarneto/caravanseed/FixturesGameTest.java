@@ -26,6 +26,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.biome.Biome;
@@ -60,7 +61,7 @@ public final class FixturesGameTest {
             "forest", "{\"type\": \"surface_biome\", \"biomes\": \"#minecraft:is_forest\", \"weight\": 0.25}"));
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void writeFixtures(GameTestHelper helper) throws IOException {
+    public static void writeFixtures(GameTestHelper helper) throws IOException, ReflectiveOperationException {
         Path dir = Path.of(System.getProperty("caravanseed.fixtures"));
         Files.createDirectories(dir);
         Files.copy(FMLPaths.CONFIGDIR.get().resolve("tectonic.json"), dir.resolve("tectonic.json"), StandardCopyOption.REPLACE_EXISTING);
@@ -87,6 +88,7 @@ public final class FixturesGameTest {
         write(dir.resolve("constraints_and_scores.json"), constraintsAndScores);
 
         for (long seed : SEEDS) {
+            bindFastNoiseConfigs(helper, seed);
             SurveyorGameTest.Overworld overworld = SurveyorGameTest.Overworld.of(helper, seed);
             JsonObject fixture = new JsonObject();
             fixture.addProperty("seed", Long.toString(seed));
@@ -122,7 +124,16 @@ public final class FixturesGameTest {
             fixture.add("region_searches", searches);
             write(dir.resolve("seed_" + seed + ".json"), fixture);
         }
+        bindFastNoiseConfigs(helper, helper.getLevel().getSeed());
         helper.succeed();
+    }
+
+    // Lithostitched seeds its fast noises once, from the server's seed, so each fixture seed must rebind them.
+    private static void bindFastNoiseConfigs(GameTestHelper helper, long seed) throws ReflectiveOperationException {
+        ResourceKey<Registry<Object>> fastNoiseConfigs = ResourceKey.createRegistryKey(ResourceLocation.fromNamespaceAndPath("lithostitched", "fast_noise_config"));
+        for (Object config : helper.getLevel().registryAccess().registryOrThrow(fastNoiseConfigs)) {
+            config.getClass().getMethod("bind", long.class).invoke(config, seed);
+        }
     }
 
     private static JsonObject biomeTable(GameTestHelper helper) {

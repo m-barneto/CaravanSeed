@@ -2,14 +2,17 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { unzipSync, strFromU8 } from 'fflate'
 import { describe, expect, test } from 'vitest'
-import type { Settings } from '../src/settings.js'
-import { DEFAULT_SETTINGS } from '../src/settings.js'
-import { exportDatapack, exportServerConfig, exportTectonicJson, importDatapack, importServerConfig, importTectonicJson, zipFiles } from '../src/settingsFiles.js'
+import type { ConstraintsAndScoresJson, LayeredConstraintsAndScores, Settings } from '../src/settings.js'
+import { constraintsAndScoresInForce, DEFAULT_SETTINGS } from '../src/settings.js'
+import type { TextFile } from '../src/settingsFiles.js'
+import { datapackOverModBuiltIns, exportDatapack, exportServerConfig, exportTectonicJson, importDatapacks, importServerConfig, importTectonicJson, zipFiles } from '../src/settingsFiles.js'
 import { withTectonicSetting } from '../src/tectonicSettings.js'
 
 const FIXTURES = join(import.meta.dirname, '../../fixtures')
 
-describe('importDatapack', () => {
+const importDatapack = (files: TextFile[]) => importDatapacks(files).constraintsAndScores
+
+describe('importDatapacks', () => {
 	test('reads every Constraint and Score of a picked pack folder into ID maps', () => {
 		const data = importDatapack([
 			{ path: 'my_pack/pack.mcmeta', text: '{}' },
@@ -37,6 +40,20 @@ describe('importDatapack', () => {
 		expect(() => importDatapack([{ path: 'p/data/x/caravanseed/constraint/a.json', text: '{' }])).toThrow('Couldn\'t parse p/data/x/caravanseed/constraint/a.json')
 	})
 
+	test('layers the packs of a picked folder in order of their folders, a later pack replacing an earlier one\'s entry', () => {
+		const imported = importDatapacks([
+			{ path: 'datapacks/b_pack/data/caravanseed/caravanseed/score/region_centre.json', text: '{"type": "region_centre", "weight": 3}' },
+			{ path: 'datapacks/a_pack/data/caravanseed/caravanseed/score/region_centre.json', text: '{"type": "region_centre", "weight": 2}' },
+			{ path: 'datapacks/a_pack/data/caravanseed/caravanseed/constraint/not_river.json', text: '{"enabled": false}' },
+			{ path: 'datapacks/c_pack/data/caravanseed/caravanseed/constraint/not_river.json', text: '{"type": "surface_biome", "not_in": "minecraft:river"}' },
+		])
+		expect(imported.packRoots).toEqual(['datapacks/a_pack', 'datapacks/b_pack', 'datapacks/c_pack'])
+		expect(imported.constraintsAndScores).toEqual({
+			constraints: { 'caravanseed:not_river': { type: 'surface_biome', not_in: 'minecraft:river' } },
+			scores: { 'caravanseed:region_centre': { type: 'region_centre', weight: 3 } },
+		})
+	})
+
 	test('rejects a folder without Constraints or Scores', () => {
 		expect(() => importDatapack([{ path: 'p/pack.mcmeta', text: '{}' }])).toThrow('holds no data/<namespace>/caravanseed/constraint or score JSON')
 	})
@@ -47,28 +64,52 @@ describe('export then import', () => {
 		tectonic: withTectonicSetting(withTectonicSetting(DEFAULT_SETTINGS.tectonic, 'global_terrain.min_y', -128), 'caves.carvers_enabled', false),
 		regionGrid: { size: 1024, fineSpacing: 2, margin: 100, coarseSpacing: 16, refinedCells: 7 },
 		constraintsAndScores: {
-			constraints: { 'pack:a/b': { type: 'ground_height', min: 1 }, 'not_river': { type: 'surface_biome', not_in: '#minecraft:is_river' } },
-			scores: { 'pack:centre': { type: 'region_centre', weight: 0.75, enabled: false } },
+			base: 'mod',
+			packs: {
+				constraints: { 'pack:a/b': { type: 'ground_height', min: 1 }, 'caravanseed:not_river': { enabled: false } },
+				scores: { 'pack:centre': { type: 'region_centre', weight: 0.75, enabled: false } },
+			},
 		},
+	}
+	const exportThenImport = (data: ConstraintsAndScoresJson) => {
+		const unzipped = Object.entries(unzipSync(zipFiles(exportDatapack(data)))).map(([path, bytes]) => ({ path, text: strFromU8(bytes) }))
+		return importDatapack(unzipped)
+	}
+	const enabledInForce = (layered: LayeredConstraintsAndScores) => {
+		const inForce = constraintsAndScoresInForce(layered)
+		const enabled = (entries: Record<string, unknown>) => Object.fromEntries(Object.entries(entries).filter(([, json]) => (json as { enabled?: boolean }).enabled !== false))
+		return { constraints: enabled(inForce.constraints), scores: enabled(inForce.scores) }
 	}
 
 	test('gives the same settings', () => {
-		const files = exportDatapack(settings.constraintsAndScores)
-		const unzipped = Object.entries(unzipSync(zipFiles(files))).map(([path, bytes]) => ({ path, text: strFromU8(bytes) }))
 		const imported: Settings = {
 			tectonic: importTectonicJson(exportTectonicJson(settings.tectonic)),
 			regionGrid: importServerConfig(exportServerConfig(settings.regionGrid)),
-			constraintsAndScores: importDatapack(unzipped),
+			constraintsAndScores: { base: 'mod', packs: exportThenImport(datapackOverModBuiltIns(settings.constraintsAndScores)) },
 		}
-		expect(imported).toEqual({
-			...settings,
-			constraintsAndScores: { ...settings.constraintsAndScores, constraints: { 'pack:a/b': { type: 'ground_height', min: 1 }, 'minecraft:not_river': { type: 'surface_biome', not_in: '#minecraft:is_river' } } },
-		})
+		expect(imported).toEqual(settings)
+	})
+
+	test('names an entry without a namespace in minecraft', () => {
+		expect(exportThenImport({ constraints: { not_river: { type: 'surface_biome', not_in: '#minecraft:is_river' } }, scores: {} }).constraints)
+			.toEqual({ 'minecraft:not_river': { type: 'surface_biome', not_in: '#minecraft:is_river' } })
+	})
+
+	test('holds only what differs from the mod\'s built-ins', () => {
+		const packs = { constraints: { 'caravanseed:not_ocean': { type: 'surface_biome', not_in: '#minecraft:is_ocean' } }, scores: { 'caravanseed:region_centre': { type: 'region_centre', weight: 2 } } }
+		expect(datapackOverModBuiltIns({ base: 'mod', packs })).toEqual({ constraints: {}, scores: packs.scores })
+	})
+
+	test('from the fixture set, puts the same Constraints and Scores in force over the mod\'s built-ins', () => {
+		const fixtures: LayeredConstraintsAndScores = { base: 'fixtures', packs: { constraints: {}, scores: { 'fixture:forest': { enabled: false } } } }
+		const pack = exportThenImport(datapackOverModBuiltIns(fixtures))
+		expect(pack.constraints['caravanseed:not_ocean']).toEqual({ enabled: false })
+		expect(enabledInForce({ base: 'mod', packs: pack })).toEqual(enabledInForce(fixtures))
 	})
 
 	test('writes the server config values and a 1.21.1 pack.mcmeta', () => {
 		expect(exportServerConfig(settings.regionGrid)).toBe('region_size = 1024\nfine_spacing = 2\nregion_margin = 100\ncoarse_spacing = 16\nrefined_cells = 7\n')
-		expect(JSON.parse(exportDatapack(settings.constraintsAndScores)[0].text)).toEqual({ pack: { pack_format: 48, description: 'CaravanSeed Constraints and Scores' } })
+		expect(JSON.parse(exportDatapack(settings.constraintsAndScores.packs)[0].text)).toEqual({ pack: { pack_format: 48, description: 'CaravanSeed Constraints and Scores' } })
 	})
 })
 

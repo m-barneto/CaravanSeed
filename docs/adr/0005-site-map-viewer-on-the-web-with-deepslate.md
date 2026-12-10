@@ -13,6 +13,7 @@ The Site Map Viewer is a web app that recomputes the world's terrain, climate an
   - `base_3d_noise` is built with legacy octaves, all at full strength.
   - Splines are evaluated in 32-bit floats.
   - The `OCEAN_FLOOR_WG` and `WORLD_SURFACE_WG` checks are swapped back.
-- The viewer translates Tectonic's own density functions (`config_constant`, `config_clamp`, `config_noise`, `invert`) and copies its noise-seed fix (`tectonic:parameter/X` is seeded as `minecraft:X`). Changing Tectonic's settings only swaps numbers.
+- The viewer translates Tectonic's own density functions (`config_constant`, `config_clamp`, `config_noise`, `invert`) and copies its noise-seed fix (`tectonic:parameter/X` is seeded as `minecraft:X`). Changing Tectonic's settings mostly swaps numbers.
+- It also copies what Tectonic's config switches on beyond numbers: the datapack overlays (`overlay.ultrasmooth`, `overlay.experimental.jungle_pillars`), Lithostitched's `fast_noise` (a port of FastNoiseLite's 3D cellular noise) that the jungle pillars overlay uses, and the `remove_islands` modifier, which wraps `tectonic:noise/raw_continents` in `max(·, -0.49)`.
 - Most vanilla density functions and the overworld biome table are defined in code, not in the jar. They come from Minecraft's data generator and from the mod respectively.
 - The spike missed the ground height at 2 of 7,203 points because deepslate's aquifer differs from 1.21.1's. The viewer now ports 1.21.1's `NoiseBasedAquifer` exactly, so the check allows for no aquifer differences.

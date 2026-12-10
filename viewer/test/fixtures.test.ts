@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { nearestBiomes } from '../src/biomeSearch.js'
 import { createRegionGrid } from '../src/regionGrid.js'
 import type { Survey } from '../src/surveyor.js'
 import { createSurveyor } from '../src/surveyor.js'
 import { parseTectonicConfig } from '../src/tectonicSettings.js'
 import type { BiomeTableEntry, Climate, DatapackFile, World } from '../src/world.js'
-import { createWorld, nearestBiomes } from '../src/world.js'
+import { createWorld } from '../src/world.js'
 
 const FIXTURES = join(import.meta.dirname, '../../fixtures')
 
@@ -34,7 +35,9 @@ const datapacks = [
 	...readDatapack(join(FIXTURES, 'tectonic-3.0.28')),
 ]
 
-describe.each(['tectonic-default', 'tectonic-variant'])('%s', settings => {
+describe.each([
+	'tectonic-default', 'tectonic-variant', 'tectonic-no-islands', 'tectonic-ultrasmooth', 'tectonic-alternate-erosion-scaling', 'tectonic-improved-jungle-pillars',
+])('%s', settings => {
 	const dir = join(FIXTURES, settings)
 	const config = parseTectonicConfig(readFileSync(join(dir, 'tectonic.json'), 'utf8'))
 	const table: BiomeTableEntry[] = readJson(join(dir, 'overworld_biome_table.json')).entries

@@ -1,7 +1,8 @@
 import { strToU8, zipSync } from 'fflate'
+import { CONSTRAINTS_AND_SCORES_BASES, datapackEntry } from './builtInConstraintsAndScores.js'
 import type { RegionGrid } from './regionGrid.js'
-import type { ConstraintsAndScoresJson } from './settings.js'
-import { DEFAULT_REGION_GRID, REGION_GRID_KEYS } from './settings.js'
+import type { ConstraintsAndScoresJson, LayeredConstraintsAndScores } from './settings.js'
+import { canonicalJson, constraintsAndScoresInForce, DEFAULT_REGION_GRID, REGION_GRID_KEYS } from './settings.js'
 import type { TectonicConfig } from './tectonicSettings.js'
 import { completeTectonicConfig, parseTectonicConfig } from './tectonicSettings.js'
 
@@ -10,8 +11,6 @@ export type TextFile = { path: string, text: string }
 
 // The data pack format of Minecraft 1.21.1, from its version.json.
 const DATA_PACK_FORMAT = 48
-
-const DATAPACK_ENTRY = /(?:^|\/)data\/([^/]+)\/caravanseed\/(constraint|score)\/(.+)\.json$/
 
 export function exportTectonicJson(config: TectonicConfig): string {
 	return `${JSON.stringify(config, null, 2)}\n`
@@ -41,6 +40,16 @@ export function importServerConfig(text: string): RegionGrid {
 	return grid
 }
 
+export function datapackOverModBuiltIns(layered: LayeredConstraintsAndScores): ConstraintsAndScoresJson {
+	const inForce = constraintsAndScoresInForce(layered)
+	const overBuiltIns = (builtIns: Record<string, unknown>, entries: Record<string, unknown>) => ({
+		...Object.fromEntries(Object.keys(builtIns).filter(id => !Object.hasOwn(entries, id)).map(id => [id, { enabled: false }])),
+		...Object.fromEntries(Object.entries(entries).filter(([id, json]) => canonicalJson(json) !== canonicalJson(builtIns[id]))),
+	})
+	const { constraints, scores } = CONSTRAINTS_AND_SCORES_BASES.mod
+	return { constraints: overBuiltIns(constraints, inForce.constraints), scores: overBuiltIns(scores, inForce.scores) }
+}
+
 export function exportDatapack(data: ConstraintsAndScoresJson): TextFile[] {
 	const entries = (kind: string, entries: Record<string, unknown>) => Object.entries(entries).map(([id, json]) => {
 		const [namespace, path] = id.includes(':') ? id.split(':', 2) : ['minecraft', id]
@@ -58,24 +67,23 @@ export function zipFiles(files: TextFile[]): Uint8Array {
 	return zipSync(Object.fromEntries(files.map(({ path, text }) => [path, strToU8(text)])))
 }
 
-// Like the mod's loader: every data/<namespace>/caravanseed/{constraint,score}/<path>.json, keyed <namespace>:<path>.
-export function importDatapack(files: TextFile[]): ConstraintsAndScoresJson {
+export type ImportedDatapacks = { packRoots: string[], constraintsAndScores: ConstraintsAndScoresJson }
+
+export function importDatapacks(files: TextFile[]): ImportedDatapacks {
+	const entries = files.flatMap(file => {
+		const entry = datapackEntry(file.path)
+		return entry === null ? [] : [{ ...entry, file }]
+	})
+	if (entries.length === 0) throw new Error('The folder holds no data/<namespace>/caravanseed/constraint or score JSON')
+	const packRoots = [...new Set(entries.map(entry => entry.packRoot))].sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
 	const data: ConstraintsAndScoresJson = { constraints: {}, scores: {} }
-	for (const { path, text } of files) {
-		const match = path.replaceAll('\\', '/').match(DATAPACK_ENTRY)
-		if (!match) continue
-		const [, namespace, kind, entryPath] = match
-		const id = `${namespace}:${entryPath}`
-		const entries = kind === 'constraint' ? data.constraints : data.scores
-		if (Object.hasOwn(entries, id)) throw new Error(`The datapack has two ${kind === 'constraint' ? 'Constraints' : 'Scores'} ${id}`)
+	for (const { kind, id, file } of entries.sort((a, b) => packRoots.indexOf(a.packRoot) - packRoots.indexOf(b.packRoot))) {
+		const kindEntries = kind === 'constraint' ? data.constraints : data.scores
 		try {
-			entries[id] = JSON.parse(text)
+			kindEntries[id] = JSON.parse(file.text)
 		} catch (error) {
-			throw new Error(`Couldn't parse ${path}: ${(error as Error).message}`)
+			throw new Error(`Couldn't parse ${file.path}: ${(error as Error).message}`)
 		}
 	}
-	if (Object.keys(data.constraints).length + Object.keys(data.scores).length === 0) {
-		throw new Error('The folder holds no data/<namespace>/caravanseed/constraint or score JSON')
-	}
-	return data
+	return { packRoots, constraintsAndScores: data }
 }

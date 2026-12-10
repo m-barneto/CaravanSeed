@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, deflateSync, inflateSync } from 'fflate'
-import defaultConstraintsAndScores from '../../fixtures/tectonic-default/constraints_and_scores.json'
+import type { ConstraintsAndScoresBase } from './builtInConstraintsAndScores.js'
+import { CONSTRAINTS_AND_SCORES_BASES } from './builtInConstraintsAndScores.js'
 import type { BiomeRegistry, ConstraintsAndScores } from './constraintsAndScores.js'
 import { parseConstraintsAndScores } from './constraintsAndScores.js'
 import type { RegionGrid } from './regionGrid.js'
@@ -10,17 +11,22 @@ import { DEFAULT_TECTONIC_CONFIG, TECTONIC_SETTINGS, tectonicSetting, validateTe
 // Datapack JSON keyed by ID, like data/<namespace>/caravanseed/{constraint,score}/<path>.json.
 export type ConstraintsAndScoresJson = { constraints: Record<string, unknown>, scores: Record<string, unknown> }
 
-export type Settings = { tectonic: TectonicConfig, regionGrid: RegionGrid, constraintsAndScores: ConstraintsAndScoresJson }
+export type LayeredConstraintsAndScores = { base: ConstraintsAndScoresBase, packs: ConstraintsAndScoresJson }
+
+export type Settings = { tectonic: TectonicConfig, regionGrid: RegionGrid, constraintsAndScores: LayeredConstraintsAndScores }
 
 export const DEFAULT_REGION_GRID: RegionGrid = { size: 512, fineSpacing: 4, margin: 64, coarseSpacing: 32, refinedCells: 4 }
 
-export const DEFAULT_SETTINGS: Settings = { tectonic: DEFAULT_TECTONIC_CONFIG, regionGrid: DEFAULT_REGION_GRID, constraintsAndScores: defaultConstraintsAndScores }
+export const DEFAULT_SETTINGS: Settings = { tectonic: DEFAULT_TECTONIC_CONFIG, regionGrid: DEFAULT_REGION_GRID, constraintsAndScores: { base: 'mod', packs: { constraints: {}, scores: {} } } }
 
 // The names caravanseed-server.toml gives the RegionGrid's values.
 export const REGION_GRID_KEYS = { size: 'region_size', fineSpacing: 'fine_spacing', margin: 'region_margin', coarseSpacing: 'coarse_spacing', refinedCells: 'refined_cells' } as const
 
 const VIEW_PARAMS = ['seed', 'x', 'z', 'zoom']
-const CONSTRAINTS_AND_SCORES_PARAM = 'cs'
+const BASE_PARAM = 'cs_base'
+const PACKS_PARAM = 'cs_packs'
+const BEFORE_LAYERS_PARAM = 'cs'
+const BASES = Object.keys(CONSTRAINTS_AND_SCORES_BASES) as ConstraintsAndScoresBase[]
 
 // JSON with object keys sorted, so equal settings give equal text.
 export function canonicalJson(value: unknown): string {
@@ -35,6 +41,12 @@ export function worldKey(seed: bigint, tectonic: TectonicConfig) {
 
 export function searchKey(seed: bigint, settings: Settings) {
 	return canonicalJson({ seed: seed.toString(), settings })
+}
+
+// "enabled": false entries stay in, for the parser to leave out.
+export function constraintsAndScoresInForce({ base, packs }: LayeredConstraintsAndScores): ConstraintsAndScoresJson {
+	const baseJson = CONSTRAINTS_AND_SCORES_BASES[base]
+	return { constraints: { ...baseJson.constraints, ...packs.constraints }, scores: { ...baseJson.scores, ...packs.scores } }
 }
 
 export type ValidSettings = { regionGrid: RegionGrid, constraintsAndScores: ConstraintsAndScores }
@@ -52,15 +64,15 @@ export function validateSettings(settings: Settings, registry: BiomeRegistry): V
 	}
 	attempt(() => validateTectonicConfig(settings.tectonic))
 	const regionGrid = attempt(() => createRegionGrid(settings.regionGrid))
-	const { constraints, scores } = settings.constraintsAndScores
+	const { constraints, scores } = constraintsAndScoresInForce(settings.constraintsAndScores)
 	const constraintsAndScores = attempt(() => parseConstraintsAndScores(constraints, scores, registry))
 	if (errors.length > 0) throw new Error(errors.join('\n'))
 	return { regionGrid: regionGrid!, constraintsAndScores: constraintsAndScores! }
 }
 
-// Only the values that differ from the defaults.
+// Only the values that differ from the defaults, and always the base, since URLs without it predate it.
 export function formatSettings(settings: Settings): string {
-	const params = new URLSearchParams()
+	const params = new URLSearchParams({ [BASE_PARAM]: settings.constraintsAndScores.base })
 	for (const setting of TECTONIC_SETTINGS) {
 		const value = tectonicSetting(settings.tectonic, setting)
 		if (value !== tectonicSetting(DEFAULT_TECTONIC_CONFIG, setting)) params.set(setting, String(value))
@@ -68,27 +80,35 @@ export function formatSettings(settings: Settings): string {
 	for (const [field, key] of Object.entries(REGION_GRID_KEYS) as [keyof RegionGrid, string][]) {
 		if (settings.regionGrid[field] !== DEFAULT_REGION_GRID[field]) params.set(key, String(settings.regionGrid[field]))
 	}
-	if (canonicalJson(settings.constraintsAndScores) !== canonicalJson(DEFAULT_SETTINGS.constraintsAndScores)) {
-		params.set(CONSTRAINTS_AND_SCORES_PARAM, compress(canonicalJson(settings.constraintsAndScores)))
+	if (canonicalJson(settings.constraintsAndScores.packs) !== canonicalJson(DEFAULT_SETTINGS.constraintsAndScores.packs)) {
+		params.set(PACKS_PARAM, compress(canonicalJson(settings.constraintsAndScores.packs)))
 	}
 	return params.toString()
 }
 
 // Checks only that each parameter is well formed; validateSettings judges the values.
+// A URL with a seed but no base predates layering, when the fixture set was the whole default.
 export function parseSettings(search: string): Settings {
 	let tectonic = DEFAULT_TECTONIC_CONFIG
 	const regionGrid = { ...DEFAULT_REGION_GRID }
-	let constraintsAndScores = DEFAULT_SETTINGS.constraintsAndScores
+	const params = new URLSearchParams(search)
+	const predatesLayers = params.has('seed') && !params.has(BASE_PARAM)
+	let constraintsAndScores: LayeredConstraintsAndScores = predatesLayers ? { ...DEFAULT_SETTINGS.constraintsAndScores, base: 'fixtures' } : DEFAULT_SETTINGS.constraintsAndScores
 	const gridFields = Object.entries(REGION_GRID_KEYS) as [keyof RegionGrid, string][]
-	for (const [key, text] of new URLSearchParams(search)) {
+	for (const [key, text] of params) {
 		const gridField = gridFields.find(([, name]) => name === key)?.[0]
 		if (VIEW_PARAMS.includes(key)) {
 			continue
 		} else if (gridField !== undefined) {
 			if (!/^-?\d+$/.test(text)) throw new Error(`${key} must be a whole number, not "${text}"`)
 			regionGrid[gridField] = Number(text)
-		} else if (key === CONSTRAINTS_AND_SCORES_PARAM) {
-			constraintsAndScores = parseConstraintsAndScoresJson(decompress(text))
+		} else if (key === BASE_PARAM) {
+			if (!BASES.includes(text as ConstraintsAndScoresBase)) throw new Error(`${BASE_PARAM} must be one of ${BASES.join(', ')}, not "${text}"`)
+			constraintsAndScores = { ...constraintsAndScores, base: text as ConstraintsAndScoresBase }
+		} else if (key === PACKS_PARAM) {
+			constraintsAndScores = { ...constraintsAndScores, packs: parseConstraintsAndScoresJson(decompress(key, text)) }
+		} else if (key === BEFORE_LAYERS_PARAM && predatesLayers) {
+			constraintsAndScores = { base: 'fixtures', packs: replacingFixtureSet(parseConstraintsAndScoresJson(decompress(key, text))) }
 		} else if (TECTONIC_SETTINGS.includes(key)) {
 			tectonic = withTectonicSetting(tectonic, key, parseTectonicValue(key, text))
 		} else {
@@ -96,6 +116,16 @@ export function parseSettings(search: string): Settings {
 		}
 	}
 	return { tectonic, regionGrid, constraintsAndScores }
+}
+
+// The old cs parameter replaced the whole fixture set, so turn off every fixture entry it leaves out.
+function replacingFixtureSet(replacement: ConstraintsAndScoresJson): ConstraintsAndScoresJson {
+	const turnOffMissing = (fixtureEntries: Record<string, unknown>, entries: Record<string, unknown>) => ({
+		...Object.fromEntries(Object.keys(fixtureEntries).map(id => [id, { enabled: false }])),
+		...entries,
+	})
+	const { constraints, scores } = CONSTRAINTS_AND_SCORES_BASES.fixtures
+	return { constraints: turnOffMissing(constraints, replacement.constraints), scores: turnOffMissing(scores, replacement.scores) }
 }
 
 function parseTectonicValue(setting: string, text: string) {
@@ -127,11 +157,11 @@ function compress(text: string) {
 	return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 }
 
-function decompress(base64url: string) {
+function decompress(param: string, base64url: string) {
 	try {
 		const binary = atob(base64url.replaceAll('-', '+').replaceAll('_', '/'))
 		return strFromU8(inflateSync(Uint8Array.from(binary, c => c.charCodeAt(0))))
 	} catch (error) {
-		throw new Error(`The cs URL parameter is not compressed Constraints and Scores: ${(error as Error).message}`)
+		throw new Error(`The ${param} URL parameter is not compressed Constraints and Scores: ${(error as Error).message}`)
 	}
 }

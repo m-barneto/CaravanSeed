@@ -6,7 +6,7 @@ import type { SearchPool, SearchSettings } from './regionOverlays.js'
 import { regionAt } from './regionGrid.js'
 import type { RegionSearch } from './regionSearch.js'
 import type { Settings } from './settings.js'
-import { DEFAULT_SETTINGS, formatSettings, parseSettings, searchKey, validateSettings, worldKey } from './settings.js'
+import { constraintsAndScoresInForce, DEFAULT_SETTINGS, formatSettings, parseSettings, searchKey, validateSettings, worldKey } from './settings.js'
 import { createSettingsPanel } from './settingsPanel.js'
 import { inspectorDetails } from './siteDetails.js'
 import type { TileRequest, TileResponse } from './tileWorker.js'
@@ -99,7 +99,7 @@ async function showMap() {
 			return false
 		}
 		const world: WorldRequest = { key: worldKey(seed, settings.tectonic), seed: seed.toString(), tectonic: settings.tectonic }
-		const search = { key: searchKey(seed, settings), regionGrid: valid.regionGrid, constraintsAndScores: settings.constraintsAndScores }
+		const search = { key: searchKey(seed, settings), regionGrid: valid.regionGrid, constraintsAndScores: constraintsAndScoresInForce(settings.constraintsAndScores) }
 		shown = { seed, settings, search: { key: search.key, world, search, data: valid.constraintsAndScores } }
 		panel.showErrors(null)
 		if (tileWorld?.key !== world.key) {

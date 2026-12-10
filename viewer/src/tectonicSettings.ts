@@ -6,8 +6,10 @@ export type TectonicConfig = {
 	caves: Record<string, number | boolean>
 	continents: Record<string, number | boolean>
 	experimental: Record<string, boolean>
+	general: Record<string, number | boolean>
 	global_terrain: Record<string, number | boolean>
 	islands: Record<string, number | boolean>
+	minor_version: number
 	oceans: Record<string, number | boolean>
 }
 
@@ -21,14 +23,15 @@ export const DEFAULT_TECTONIC_CONFIG = parseTectonicConfig(defaultTectonicConfig
 
 // The keys Tectonic reads into the terrain and climate the viewer computes, as section.key.
 export const EDITABLE_TECTONIC_SETTINGS = [
-	'global_terrain.vertical_scale', 'global_terrain.elevation_boost', 'global_terrain.min_y', 'global_terrain.max_y', 'global_terrain.lava_tunnels',
+	'global_terrain.vertical_scale', 'global_terrain.elevation_boost', 'global_terrain.min_y', 'global_terrain.max_y', 'global_terrain.lava_tunnels', 'global_terrain.ultrasmooth',
 	'continents.ocean_offset', 'continents.continents_scale', 'continents.erosion_scale', 'continents.ridge_scale', 'continents.flat_terrain_skew',
 	'continents.underground_rivers', 'continents.rolling_hills', 'continents.jungle_pillars',
 	'oceans.ocean_depth', 'oceans.deep_ocean_depth',
 	'caves.depth_cutoff_start', 'caves.depth_cutoff_size', 'caves.cheese_enabled', 'caves.cheese_additive', 'caves.noodle_enabled', 'caves.noodle_additive',
-	'islands.noise_scale', 'islands.noise_multiplier', 'islands.noise_offset',
+	'islands.enabled', 'islands.noise_scale', 'islands.noise_multiplier', 'islands.noise_offset',
 	'biomes.temperature_scale', 'biomes.temperature_multiplier', 'biomes.temperature_offset',
 	'biomes.vegetation_scale', 'biomes.vegetation_multiplier', 'biomes.vegetation_offset',
+	'experimental.alternate_erosion_scaling', 'experimental.improved_jungle_pillars',
 ]
 
 // Every key of the default config, as section.key, or key for a top-level one.
@@ -85,16 +88,8 @@ export function validateTectonicConfig(config: TectonicConfig) {
 	if (!Number.isInteger(maxY) || maxY % 16 !== 0 || maxY < 256 || maxY > MAX_BUILD_Y) {
 		throw new Error(`Tectonic's max_y must be a multiple of 16 from 256 to ${MAX_BUILD_Y}, not ${maxY}`)
 	}
-	const unsupported = [
-		['general.mod_enabled', false],
-		['global_terrain.ultrasmooth', true],
-		['experimental.alternate_erosion_scaling', true],
-		['experimental.improved_jungle_pillars', true],
-	] as const
-	for (const [setting, value] of unsupported) {
-		if (tectonicSetting(config, setting) === value) throw new Error(`The viewer can't show Tectonic's terrain with ${setting} = ${value}`)
-	}
-	if (config.islands.enabled === false && (config.continents.ocean_offset as number) < -0.49) {
-		throw new Error('The viewer can\'t show Tectonic\'s terrain with islands.enabled = false while continents.ocean_offset is below -0.49')
+	if (config.general.mod_enabled === false) throw new Error('The viewer can\'t show Tectonic\'s terrain with general.mod_enabled = false')
+	if (config.global_terrain.ultrasmooth === true && config.minor_version < 1) {
+		throw new Error('The viewer can\'t show Tectonic\'s terrain with global_terrain.ultrasmooth = true while minor_version is below 1')
 	}
 }

@@ -1,5 +1,7 @@
 import { DensityFunction, FixedBiomeSource, Identifier, NoiseChunkGenerator, NoiseGeneratorSettings, NoiseParameters, WorldgenRegistries } from './deepslate/index.js'
-import { getValue, TectonicRandomState, translateDensityFunction } from './tectonic.js'
+import { nearestBiomes } from './biomeSearch.js'
+import { fastNoiseConfigs } from './lithostitched.js'
+import { getValue, TectonicRandomState, translateDensityFunction, withTectonicModifiers, withTectonicOverlays } from './tectonic.js'
 import type { TectonicConfig } from './tectonicSettings.js'
 
 // A JSON file of a datapack, at its path in the pack, e.g. data/minecraft/worldgen/noise/ridge.json.
@@ -39,13 +41,15 @@ export function createWorld(datapacks: DatapackFile[], config: TectonicConfig, s
 	WorldgenRegistries.DENSITY_FUNCTION.clear()
 	WorldgenRegistries.NOISE.clear()
 	let overworld: unknown
-	for (const { path, json } of datapacks) {
+	const files = withTectonicOverlays(datapacks, config)
+	const fastNoises = fastNoiseConfigs(files, seed)
+	for (const { path, json } of files) {
 		const match = path.match(WORLDGEN_FILE)
 		if (!match) continue
 		const [, namespace, kind, name] = match
 		const id = new Identifier(namespace, name)
 		if (kind === 'density_function') {
-			WorldgenRegistries.DENSITY_FUNCTION.register(id, DensityFunction.fromJson(translateDensityFunction(json, config)))
+			WorldgenRegistries.DENSITY_FUNCTION.register(id, DensityFunction.fromJson(translateDensityFunction(withTectonicModifiers(id.toString(), json, config), config, fastNoises)))
 		} else if (kind === 'noise') {
 			WorldgenRegistries.NOISE.register(id, NoiseParameters.fromJson(json))
 		} else if (id.toString() === 'minecraft:overworld') {
@@ -82,27 +86,4 @@ function withHeightLimits(overworld: NoiseSettingsJson, config: TectonicConfig):
 // Like Java's (long) ((float) v * 10000f).
 function quantize(v: number) {
 	return Math.trunc(Math.fround(Math.fround(v) * 10000))
-}
-
-const PARAMETERS = ['temperature', 'humidity', 'continentalness', 'erosion', 'depth', 'weirdness'] as const
-
-// Every biome at the least distance from the climate. Minecraft picks one of them depending on what it looked up before.
-export function nearestBiomes(table: BiomeTableEntry[], climate: Climate): string[] {
-	let best = Infinity
-	let biomes: string[] = []
-	for (const entry of table) {
-		let distance = entry.offset * entry.offset
-		PARAMETERS.forEach((p, i) => {
-			const [min, max] = entry[p]
-			const d = Math.max(climate[i] - max, min - climate[i], 0)
-			distance += d * d
-		})
-		if (distance < best) {
-			best = distance
-			biomes = [entry.biome]
-		} else if (distance === best && !biomes.includes(entry.biome)) {
-			biomes.push(entry.biome)
-		}
-	}
-	return biomes
 }

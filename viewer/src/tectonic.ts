@@ -1,5 +1,8 @@
 import { DensityFunction, Identifier, NormalNoise, RandomState, WorldgenRegistries } from './deepslate/index.js'
+import type { FastNoiseConfig } from './lithostitched.js'
+import { registerFastNoise } from './lithostitched.js'
 import type { TectonicConfig } from './tectonicSettings.js'
+import type { DatapackFile } from './world.js'
 
 type NoiseState = { scale: number, multiplier: number, offset: number, smootherScaling: boolean }
 
@@ -46,6 +49,64 @@ export function getNoiseState(config: TectonicConfig, key: string): NoiseState {
 	}
 }
 
+// Mirrors Tectonic's ConfigState.test.
+function testConfig(config: TectonicConfig, key: 'disable_islands' | 'ultrasmooth' | 'improved_jungle_pillars'): boolean {
+	switch (key) {
+		case 'disable_islands': return !config.islands.enabled && (config.continents.ocean_offset as number) < -0.49
+		case 'ultrasmooth': return config.global_terrain.ultrasmooth as boolean
+		case 'improved_jungle_pillars': return config.experimental.improved_jungle_pillars
+	}
+}
+
+const OVERLAY_CONDITIONS: Record<string, Parameters<typeof testConfig>[1]> = {
+	'overlay.ultrasmooth': 'ultrasmooth',
+	'overlay.experimental.jungle_pillars': 'improved_jungle_pillars',
+}
+
+export function withTectonicOverlays(datapacks: DatapackFile[], config: TectonicConfig): DatapackFile[] {
+	const overlays = datapacks.filter(f => !f.path.startsWith('data/')).flatMap(({ path, json }) => {
+		const directory = path.substring(0, path.indexOf('/'))
+		const condition = OVERLAY_CONDITIONS[directory]
+		if (condition === undefined) throw new Error(`Unknown datapack overlay ${directory}`)
+		return testConfig(config, condition) ? [{ path: path.substring(directory.length + 1), json }] : []
+	})
+	return [...datapacks.filter(f => f.path.startsWith('data/')), ...overlays]
+}
+
+// Like Tectonic's remove_islands worldgen modifier, which Lithostitched applies by wrapping the function.
+export function withTectonicModifiers(id: string, json: unknown, config: TectonicConfig): unknown {
+	return id === 'tectonic:noise/raw_continents' && testConfig(config, 'disable_islands')
+		? { type: 'minecraft:max', argument1: json, argument2: -0.49 }
+		: json
+}
+
+class SmootherScaledNoise extends DensityFunction {
+	constructor(
+		private readonly noise: DensityFunction.Noise,
+		private readonly shiftX: DensityFunction,
+		private readonly shiftZ: DensityFunction,
+		private readonly state: NoiseState,
+	) {
+		super()
+	}
+	public compute(context: DensityFunction.Context) {
+		const x = (context.x + this.shiftX.compute(context)) * this.state.scale
+		const z = (context.z + this.shiftZ.compute(context)) * this.state.scale
+		return (this.noise.noise?.sample(x, 0, z) ?? 0) * this.state.multiplier + this.state.offset
+	}
+	public minValue() {
+		return -this.maxValue()
+	}
+	public maxValue() {
+		return this.noise.maxValue()
+	}
+	public mapAll(visitor: DensityFunction.Visitor): DensityFunction {
+		return visitor.map(new SmootherScaledNoise(this.noise.mapAll(visitor) as DensityFunction.Noise, this.shiftX.mapAll(visitor), this.shiftZ.mapAll(visitor), this.state))
+	}
+}
+
+let smootherScaledNoiseCount = 0
+
 // Tectonic's invert density function.
 class Invert extends DensityFunction {
 	constructor(public readonly input: DensityFunction) {
@@ -68,14 +129,14 @@ class Invert extends DensityFunction {
 let invertCount = 0
 
 // Rewrites Tectonic's density function JSON into vanilla types, with the config's values filled in.
-export function translateDensityFunction(json: unknown, config: TectonicConfig): unknown {
+export function translateDensityFunction(json: unknown, config: TectonicConfig, fastNoiseConfigs: Map<string, FastNoiseConfig>): unknown {
 	if (Array.isArray(json)) {
-		return json.map(e => translateDensityFunction(e, config))
+		return json.map(e => translateDensityFunction(e, config, fastNoiseConfigs))
 	}
 	if (typeof json !== 'object' || json === null) {
 		return json
 	}
-	const obj = Object.fromEntries(Object.entries(json).map(([k, v]) => [k, translateDensityFunction(v, config)])) as Record<string, any>
+	const obj = Object.fromEntries(Object.entries(json).map(([k, v]) => [k, translateDensityFunction(v, config, fastNoiseConfigs)])) as Record<string, any>
 	switch (obj.type) {
 		case 'tectonic:config_constant':
 			return getValue(config, obj.key)
@@ -84,7 +145,10 @@ export function translateDensityFunction(json: unknown, config: TectonicConfig):
 		case 'tectonic:config_noise': {
 			const state = getNoiseState(config, obj.key)
 			if (state.smootherScaling) {
-				throw new Error('Tectonic\'s alternate erosion scaling is not supported')
+				const noise = DensityFunction.fromJson({ type: 'minecraft:noise', noise: obj.noise, xz_scale: 1, y_scale: 0 }) as DensityFunction.Noise
+				const id = Identifier.parse(`caravanseed:tectonic_smoother_scaled_noise/${smootherScaledNoiseCount++}`)
+				WorldgenRegistries.DENSITY_FUNCTION.register(id, new SmootherScaledNoise(noise, DensityFunction.fromJson(obj.shift_x), DensityFunction.fromJson(obj.shift_z), state))
+				return id.toString()
 			}
 			const noise = { type: 'minecraft:shifted_noise', noise: obj.noise, xz_scale: state.scale, y_scale: 0, shift_x: obj.shift_x, shift_y: 0, shift_z: obj.shift_z }
 			return { type: 'minecraft:add', argument1: { type: 'minecraft:mul', argument1: noise, argument2: state.multiplier }, argument2: state.offset }
@@ -94,6 +158,8 @@ export function translateDensityFunction(json: unknown, config: TectonicConfig):
 			WorldgenRegistries.DENSITY_FUNCTION.register(id, new Invert(DensityFunction.fromJson(obj.argument)))
 			return id.toString()
 		}
+		case 'lithostitched:fast_noise':
+			return registerFastNoise(obj, fastNoiseConfigs)
 		default:
 			return obj
 	}
