@@ -14,7 +14,6 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
@@ -147,26 +146,15 @@ public final class SurveyorGameTest {
         Climate.TargetPoint target = randomState.sampler().sample(qx, qy, qz);
         long nearest = climates.stream()
                 .filter(c -> c.getSecond().equals(generated))
-                .mapToLong(c -> fitness(c.getFirst(), target))
+                .mapToLong(c -> Surveyor.distance(c.getFirst(), target))
                 .min()
                 .orElseThrow();
         Set<Holder<Biome>> biomes = new HashSet<>();
         for (Pair<Climate.ParameterPoint, Holder<Biome>> c : climates) {
-            if (fitness(c.getFirst(), target) == nearest) {
+            if (Surveyor.distance(c.getFirst(), target) == nearest) {
                 biomes.add(c.getSecond());
             }
         }
         return biomes;
-    }
-
-    // Climate.ParameterPoint.fitness, which is not public.
-    private static long fitness(Climate.ParameterPoint p, Climate.TargetPoint t) {
-        return Mth.square(p.temperature().distance(t.temperature()))
-                + Mth.square(p.humidity().distance(t.humidity()))
-                + Mth.square(p.continentalness().distance(t.continentalness()))
-                + Mth.square(p.erosion().distance(t.erosion()))
-                + Mth.square(p.depth().distance(t.depth()))
-                + Mth.square(p.weirdness().distance(t.weirdness()))
-                + Mth.square(p.offset());
     }
 }

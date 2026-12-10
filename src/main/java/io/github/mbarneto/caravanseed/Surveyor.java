@@ -81,7 +81,7 @@ public final class Surveyor {
     }
 
     // Climate.ParameterPoint.fitness, which is not public.
-    private static long distance(Climate.ParameterPoint p, Climate.TargetPoint t) {
+    static long distance(Climate.ParameterPoint p, Climate.TargetPoint t) {
         return Mth.square(p.temperature().distance(t.temperature()))
                 + Mth.square(p.humidity().distance(t.humidity()))
                 + Mth.square(p.continentalness().distance(t.continentalness()))

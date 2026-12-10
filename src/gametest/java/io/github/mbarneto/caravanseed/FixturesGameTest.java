@@ -11,9 +11,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import net.minecraft.core.Holder;
@@ -66,9 +70,17 @@ public final class FixturesGameTest {
 
         Map<ResourceLocation, JsonElement> constraintFiles = fixtureFiles(CONSTRAINTS);
         Map<ResourceLocation, JsonElement> scoreFiles = fixtureFiles(SCORES);
-        ConstraintsAndScores data = ConstraintsAndScores.parse(
-                constraintFiles, scoreFiles, biomes, biomes.getTagNames().map(TagKey::location).collect(Collectors.toSet()));
-        List<ResourceLocation> constraintIds = List.copyOf(constraintFiles.keySet());
+        Set<ResourceLocation> biomeTags = biomes.getTagNames().map(TagKey::location).collect(Collectors.toSet());
+        List<Constraint> constraints = new ArrayList<>();
+        Map<Constraint, ResourceLocation> constraintIds = new IdentityHashMap<>();
+        constraintFiles.forEach((id, json) -> {
+            for (Constraint constraint : ConstraintsAndScores.parse(Map.of(id, json), Map.of(), biomes, biomeTags).constraints()) {
+                constraints.add(constraint);
+                constraintIds.put(constraint, id);
+            }
+        });
+        ConstraintsAndScores data = new ConstraintsAndScores(
+                List.copyOf(constraints), ConstraintsAndScores.parse(Map.of(), scoreFiles, biomes, biomeTags).scores());
         JsonObject constraintsAndScores = new JsonObject();
         constraintsAndScores.add("constraints", GSON.toJsonTree(constraintFiles));
         constraintsAndScores.add("scores", GSON.toJsonTree(scoreFiles));
@@ -103,7 +115,7 @@ public final class FixturesGameTest {
                 Surveyor gridSurveyor = overworld.surveyor(grid);
                 for (int rx = -1; rx <= 0; rx++) {
                     for (int rz = -1; rz <= 0; rz++) {
-                        searches.add(regionSearch(RegionSearch.of(new Region(grid, rx, rz), gridSurveyor, data), constraintIds, data));
+                        searches.add(regionSearch(RegionSearch.of(new Region(grid, rx, rz), gridSurveyor, data), constraintIds));
                     }
                 }
             }
@@ -148,7 +160,7 @@ public final class FixturesGameTest {
         return json;
     }
 
-    private static JsonObject regionSearch(RegionSearch search, List<ResourceLocation> constraintIds, ConstraintsAndScores data) {
+    private static JsonObject regionSearch(RegionSearch search, Map<Constraint, ResourceLocation> constraintIds) {
         RegionGrid grid = search.region().grid();
         JsonObject json = new JsonObject();
         JsonObject gridJson = new JsonObject();
@@ -162,7 +174,7 @@ public final class FixturesGameTest {
         JsonArray sightings = new JsonArray();
         for (RegionSearch.JudgedSighting coarse : search.sightings()) {
             JsonObject sighting = sighting(coarse.sighting(), coarse.sighting().biomeTie());
-            sighting.add("ruled_out_by", ruledOutBy(coarse.ruledOutBy(), constraintIds, data));
+            sighting.add("ruled_out_by", ruledOutBy(coarse.ruledOutBy(), constraintIds));
             sighting.addProperty("estimate", coarse.estimate());
             sighting.addProperty("refined", coarse.refined());
             sightings.add(sighting);
@@ -179,7 +191,7 @@ public final class FixturesGameTest {
                 beneath.add(below);
             }
             survey.add("beneath", beneath);
-            survey.add("ruled_out_by", ruledOutBy(fine.ruledOutBy(), constraintIds, data));
+            survey.add("ruled_out_by", ruledOutBy(fine.ruledOutBy(), constraintIds));
             survey.addProperty("site_score", fine.siteScore());
             surveys.add(survey);
         }
@@ -216,8 +228,8 @@ public final class FixturesGameTest {
         return json;
     }
 
-    private static JsonElement ruledOutBy(Optional<Constraint> constraint, List<ResourceLocation> constraintIds, ConstraintsAndScores data) {
-        return constraint.<JsonElement>map(c -> GSON.toJsonTree(constraintIds.get(data.constraints().indexOf(c)).toString())).orElse(JsonNull.INSTANCE);
+    private static JsonElement ruledOutBy(Optional<Constraint> constraint, Map<Constraint, ResourceLocation> constraintIds) {
+        return constraint.<JsonElement>map(c -> GSON.toJsonTree(Objects.requireNonNull(constraintIds.get(c)).toString())).orElse(JsonNull.INSTANCE);
     }
 
     private static void write(Path file, JsonObject json) throws IOException {
