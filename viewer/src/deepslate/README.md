@@ -8,3 +8,8 @@ Changes from upstream, to match 1.21.1:
 - `CubicSpline` is evaluated in 32-bit floats, like Java.
 - The `OCEAN_FLOOR_WG` and `WORLD_SURFACE_WG` checks in `NoiseChunkGenerator.getBaseHeight` are swapped back.
 - `DataInput` casts its input for TypeScript 5.9's typed array types.
+- `NoiseAquifer` is ported from 1.21.1's `NoiseBasedAquifer` and runs whenever `aquifers_enabled` is set, instead of never.
+- `getSeed` wraps to 64 bits like Java, so `XoroshiroPositionalRandom.at` matches `RandomSource` positional randoms.
+- `ChunkPos.asLong` packs negative coordinates like Java.
+- `NoiseChunk.getPreliminarySurfaceLevel` takes block coordinates, and `NoiseChunkGenerator.iterateNoiseColumn` gives its `NoiseChunk` block coordinates.
+- A `FlatCache` computes directly for a context marked `outsideNoiseChunk`, as Java does for points outside the `NoiseChunk`'s cache.

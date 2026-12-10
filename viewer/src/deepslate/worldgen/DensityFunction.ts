@@ -27,6 +27,7 @@ export namespace DensityFunction {
 		x: number
 		y: number
 		z: number
+		outsideNoiseChunk?: boolean
 	}
 
 	export function context(x: number, y: number, z: number): Context {
@@ -236,6 +237,9 @@ export namespace DensityFunction {
 			super(wrapped)
 		}
 		public compute(context: Context): number {
+			if (context.outsideNoiseChunk) {
+				return this.wrapped.compute(context)
+			}
 			const quartX = context.x >> 2
 			const quartZ = context.z >> 2
 			if (this.lastQuartX !== quartX || this.lastQuartZ !== quartZ) {

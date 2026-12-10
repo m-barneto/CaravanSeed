@@ -32,10 +32,6 @@ export namespace BlockPos {
 		return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
 	}
 
-	export function magnitude(pos: BlockPos) {
-		return pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]
-	}
-
 	export function toNbt(pos: BlockPos) {
 		return new NbtList(pos.map(e => new NbtInt(e)))
 	}

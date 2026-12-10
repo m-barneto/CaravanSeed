@@ -15,4 +15,4 @@ The Site Map Viewer is a web app that recomputes the world's terrain, climate an
   - The `OCEAN_FLOOR_WG` and `WORLD_SURFACE_WG` checks are swapped back.
 - The viewer translates Tectonic's own density functions (`config_constant`, `config_clamp`, `config_noise`, `invert`) and copies its noise-seed fix (`tectonic:parameter/X` is seeded as `minecraft:X`). Changing Tectonic's settings only swaps numbers.
 - Most vanilla density functions and the overworld biome table are defined in code, not in the jar. They come from Minecraft's data generator and from the mod respectively.
-- Aquifer barriers are not reproduced exactly (2 of 7,203 spike points), so the exact-match check must allow for them until they are fixed.
+- The spike missed the ground height at 2 of 7,203 points because deepslate's aquifer differs from 1.21.1's. The viewer now ports 1.21.1's `NoiseBasedAquifer` exactly, so the check allows for no aquifer differences.

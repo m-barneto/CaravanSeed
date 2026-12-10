@@ -19,9 +19,6 @@ type RecordedRegionSearch = {
 	surveys: RecordedSurvey[]
 }
 
-// Points where the mod's aquifer barriers decide the ground, which the viewer doesn't reproduce yet (ADR-0005).
-const AQUIFER_BARRIER_GAPS: string[] = ['tectonic-variant seed -4172144997902289642 (-240, -144)']
-
 function readDatapack(root: string): DatapackFile[] {
 	return readdirSync(root, { recursive: true, encoding: 'utf8' })
 		.filter(f => f.endsWith('.json'))
@@ -52,7 +49,7 @@ describe.each(['tectonic-default', 'tectonic-variant'])('%s', settings => {
 		for (const p of fixture.points as Point[]) {
 			const at = `${settings} seed ${fixture.seed} (${p.x}, ${p.z})`
 			const ground = world.ground(p.x, p.z)
-			if (ground !== p.ground && !AQUIFER_BARRIER_GAPS.includes(at)) {
+			if (ground !== p.ground) {
 				mismatches.push(`${at}: ground ${ground}, expected ${p.ground}`)
 			}
 			const climate = world.climate(p.x, p.ground, p.z)
@@ -70,29 +67,13 @@ describe.each(['tectonic-default', 'tectonic-variant'])('%s', settings => {
 	test.each(seeds)('Sightings and Surveys of %s', file => {
 		const fixture = readJson(join(dir, file))
 		const world = createWorld(datapacks, config, BigInt(fixture.seed), table)
-		const recordedGrounds = new Map<string, number>()
 		const atOf = (x: number, z: number) => `${settings} seed ${fixture.seed} (${x}, ${z})`
 		const searches: RecordedRegionSearch[] = fixture.region_searches
-		for (const search of searches) {
-			for (const recorded of [...search.sightings, ...search.surveys]) {
-				recordedGrounds.set(atOf(recorded.x, recorded.z), recorded.ground)
-			}
-		}
-		const worldWithGaps: World = {
-			...world,
-			ground: (x, z) => {
-				const at = atOf(x, z)
-				if (!AQUIFER_BARRIER_GAPS.includes(at)) return world.ground(x, z)
-				const ground = world.ground(x, z)
-				expect(ground, `${at} is listed in AQUIFER_BARRIER_GAPS but matches`).not.toBe(recordedGrounds.get(at))
-				return recordedGrounds.get(at)!
-			},
-		}
 
 		const mismatches: string[] = []
 		for (const search of searches) {
 			const { size, fine_spacing, margin, coarse_spacing, refined_cells } = search.grid
-			const surveyor = createSurveyor(worldWithGaps, createRegionGrid({ size, fineSpacing: fine_spacing, margin, coarseSpacing: coarse_spacing, refinedCells: refined_cells }))
+			const surveyor = createSurveyor(world, createRegionGrid({ size, fineSpacing: fine_spacing, margin, coarseSpacing: coarse_spacing, refinedCells: refined_cells }))
 			for (const recorded of search.sightings) {
 				const sighting = surveyor.sight(recorded.x, recorded.z)
 				const actual = { x: sighting.x, z: sighting.z, ground: sighting.groundHeight, biome: sighting.surfaceBiome, biome_tie: sighting.biomeTie }

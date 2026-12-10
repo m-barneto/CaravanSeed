@@ -153,7 +153,7 @@ export class XoroshiroPositionalRandom implements PositionalRandom {
 
 	public at(x: number, y: number, z: number) {
 		const positionSeed = getSeed(x, y, z)
-		const seedLo = positionSeed ^ this.seedLo
+		const seedLo = BigInt.asUintN(64, positionSeed ^ this.seedLo)
 		return new XoroshiroRandom([seedLo, this.seedHi])
 	}
 

@@ -3,11 +3,12 @@ import { BlockPos, ChunkPos } from '../core/index.js'
 import { computeIfAbsent } from '../util/index.js'
 import type { FluidPicker } from './Aquifer.js'
 import { Aquifer, NoiseAquifer } from './Aquifer.js'
-import { DensityFunction } from './DensityFunction.js'
+import type { DensityFunction } from './DensityFunction.js'
 import { NoiseSettings } from './NoiseSettings.js'
 import type { RandomState } from './RandomState.js'
 
 export class NoiseChunk {
+	private static readonly INTEGER_MAX_VALUE = 2147483647
 	public readonly cellWidth: number
 	public readonly cellHeight: number
 	public readonly firstCellX: number
@@ -39,13 +40,11 @@ export class NoiseChunk {
 		this.firstNoiseZ = minZ >> 2
 		this.noiseSizeXZ = (cellCountXZ * this.cellWidth) >> 2
 
-		if (!aquifersEnabled || true) { // WIP: Noise aquifers don't work yet
+		if (!aquifersEnabled) {
 			this.aquifer = Aquifer.createDisabled(fluidPicker)
 		} else {
 			const chunkPos = ChunkPos.fromBlockPos(BlockPos.create(minX, 0, minZ))
-			const minY = cellNoiseMinY * NoiseSettings.cellHeight(settings)
-			const height = cellCountY * NoiseSettings.cellHeight(settings)
-			this.aquifer = new NoiseAquifer(this, chunkPos, randomState.router, randomState.aquiferRandom, minY, height, fluidPicker)
+			this.aquifer = new NoiseAquifer(this, chunkPos, randomState.router, randomState.aquiferRandom, settings.minY, settings.height, fluidPicker)
 		}
 		const finalDensity = randomState.router.finalDensity
 		this.materialRule = MaterialRule.fromList([
@@ -58,18 +57,25 @@ export class NoiseChunk {
 		return this.materialRule({ x, y, z })
 	}
 
-	public getPreliminarySurfaceLevel(quartX: number, quartZ: number) {
-		return computeIfAbsent(this.preliminarySurfaceLevel, ChunkPos.asLong(quartX, quartZ), () => {
-			const x = quartX << 2
-			const z = quartZ << 2
+	public getPreliminarySurfaceLevel(blockX: number, blockZ: number) {
+		const x = (blockX >> 2) << 2
+		const z = (blockZ >> 2) << 2
+		return computeIfAbsent(this.preliminarySurfaceLevel, ChunkPos.asLong(x, z), () => {
 			for (let y = this.settings.minY + this.settings.height; y >= this.settings.minY; y -= this.cellHeight) {
-				const density = this.initialDensity.compute(DensityFunction.context(x, y, z))
+				const density = this.initialDensity.compute(this.singlePointContext(x, y, z))
 				if (density > 0.390625) {
 					return y
 				}
 			}
-			return Number.MAX_SAFE_INTEGER
+			return NoiseChunk.INTEGER_MAX_VALUE
 		})
+	}
+
+	public singlePointContext(x: number, y: number, z: number): DensityFunction.Context {
+		const quartX = (x >> 2) - this.firstNoiseX
+		const quartZ = (z >> 2) - this.firstNoiseZ
+		const inFlatCache = quartX >= 0 && quartZ >= 0 && quartX <= this.noiseSizeXZ && quartZ <= this.noiseSizeXZ
+		return { x, y, z, outsideNoiseChunk: !inFlatCache }
 	}
 }
 

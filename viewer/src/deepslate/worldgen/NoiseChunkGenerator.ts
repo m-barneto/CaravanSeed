@@ -55,7 +55,7 @@ export class NoiseChunkGenerator {
 		
 		const cellZ = Math.floor(blockZ / cellWidth)		
 
-		const noiseChunk = new NoiseChunk(1, cellCountY, minCellY, randomState, cellX, cellZ, this.settings.noise, this.settings.aquifersEnabled, this.globalFluidPicker)
+		const noiseChunk = new NoiseChunk(1, cellCountY, minCellY, randomState, cellX * cellWidth, cellZ * cellWidth, this.settings.noise, this.settings.aquifersEnabled, this.globalFluidPicker)
 
 		for (let cellY = cellCountY - 1; cellY >= 0; cellY -= 1) {
 			for (let offY = cellHeight - 1; offY >= 0; offY -= 1) {
