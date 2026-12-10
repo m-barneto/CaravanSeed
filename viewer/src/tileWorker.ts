@@ -18,7 +18,8 @@ const datapacks: DatapackFile[] = Object.entries(worldgenFiles)
 	.sort(([a], [b]) => Number(a.includes('/tectonic-')) - Number(b.includes('/tectonic-')))
 	.map(([file, json]) => ({ path: file.substring(file.indexOf('/data/') + 1), json }))
 const tectonicConfig = parseTectonicConfig(tectonicConfigText)
-const surfaceBiome = createSurfaceBiomeLookup((biomeTable as { entries: BiomeTableEntry[] }).entries)
+const biomeTableEntries = (biomeTable as { entries: BiomeTableEntry[] }).entries
+const surfaceBiome = createSurfaceBiomeLookup(biomeTableEntries)
 
 let world: World | undefined
 let worldSeed: string | undefined
@@ -34,7 +35,7 @@ self.onmessage = (event: MessageEvent<TileRequest>) => {
 
 function renderTile({ seed, originX, originZ, blocksPerPixel, size }: TileRequest) {
 	if (seed !== worldSeed) {
-		world = createWorld(datapacks, tectonicConfig, BigInt(seed))
+		world = createWorld(datapacks, tectonicConfig, BigInt(seed), biomeTableEntries)
 		worldSeed = seed
 	}
 	const pixels = new Uint8ClampedArray(size * size * 4)

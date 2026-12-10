@@ -19,18 +19,23 @@ export type BiomeTableEntry = {
 	offset: number
 }
 
+export type BiomeReading = { biome: string, biomeTie: boolean }
+
 export type World = {
 	seaLevel: number
+	minY: number
 	// The lowest Y above the solid ground, like getBaseHeight with OCEAN_FLOOR_WG.
 	ground(x: number, z: number): number
 	// The climate at the quart position of a block.
 	climate(x: number, y: number, z: number): Climate
+	// On a Biome Tie, biome is one of the tied biomes, not necessarily the one Minecraft picks.
+	biomeAt(x: number, y: number, z: number): BiomeReading
 }
 
 const WORLDGEN_FILE = /^data\/([^/]+)\/worldgen\/(density_function|noise|noise_settings)\/(.+)\.json$/
 
 // Loads the overworld from datapacks, later packs overriding earlier ones, under Tectonic's config.
-export function createWorld(datapacks: DatapackFile[], config: TectonicConfig, seed: bigint): World {
+export function createWorld(datapacks: DatapackFile[], config: TectonicConfig, seed: bigint, biomeTable: BiomeTableEntry[]): World {
 	WorldgenRegistries.DENSITY_FUNCTION.clear()
 	WorldgenRegistries.NOISE.clear()
 	let overworld: unknown
@@ -50,12 +55,18 @@ export function createWorld(datapacks: DatapackFile[], config: TectonicConfig, s
 	const settings = NoiseGeneratorSettings.fromJson(overworld)
 	const randomState = new TectonicRandomState(settings, seed)
 	const generator = new NoiseChunkGenerator(new FixedBiomeSource(Identifier.create('plains')), settings)
+	const climate = (x: number, y: number, z: number) => {
+		const t = randomState.sampler.sample(x >> 2, y >> 2, z >> 2)
+		return [t.temperature, t.humidity, t.continentalness, t.erosion, t.depth, t.weirdness].map(quantize) as Climate
+	}
 	return {
 		seaLevel: settings.seaLevel,
+		minY: settings.noise.minY,
 		ground: (x, z) => generator.getBaseHeight(x, z, 'OCEAN_FLOOR_WG', randomState),
-		climate: (x, y, z) => {
-			const t = randomState.sampler.sample(x >> 2, y >> 2, z >> 2)
-			return [t.temperature, t.humidity, t.continentalness, t.erosion, t.depth, t.weirdness].map(quantize) as Climate
+		climate,
+		biomeAt: (x, y, z) => {
+			const biomes = nearestBiomes(biomeTable, climate(x, y, z))
+			return { biome: biomes[0], biomeTie: biomes.length > 1 }
 		},
 	}
 }
