@@ -116,11 +116,32 @@ function surveyJson(survey: Survey): RecordedSurvey {
 	}
 }
 
-// Minecraft picks among tied biomes by what it looked up before, so a tied surface biome need only be one of them.
+// Minecraft picks among tied biomes by what it looked up before, so a tied biome, at the surface or beneath, need only be one of them.
 function compare(at: string, computed: Omit<Point, 'climate'>, recorded: Omit<Point, 'climate'>, world: World, table: BiomeTableEntry[]): string[] {
 	const tiedBiomes = recorded.biome_tie ? nearestBiomes(table, world.climate(recorded.x, recorded.ground, recorded.z)) : []
-	const actual = computed.biome_tie && tiedBiomes.includes(computed.biome) && tiedBiomes.includes(recorded.biome) ? { ...computed, biome: recorded.biome } : computed
+	let actual = computed.biome_tie && tiedBiomes.includes(computed.biome) && tiedBiomes.includes(recorded.biome) ? { ...computed, biome: recorded.biome } : computed
+	if ('beneath' in recorded && computed.biome_tie && recorded.biome_tie && beneathCouldBe(recorded as RecordedSurvey, world, table)) {
+		actual = { ...actual, beneath: (recorded as RecordedSurvey).beneath } as typeof actual
+	}
 	const expected = Object.fromEntries(Object.keys(actual).map(key => [key, recorded[key as keyof typeof recorded]]))
 	if (JSON.stringify(actual) === JSON.stringify(expected)) return []
 	return [`${at}: ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`]
+}
+
+// Whether some pick among the biomes nearest each Y read beneath gives exactly the recorded beneath list.
+function beneathCouldBe(recorded: RecordedSurvey, world: World, table: BiomeTableEntry[]): boolean {
+	const listed = new Set([recorded.biome])
+	let next = 0
+	for (let y = recorded.ground - 16; y >= world.minY; y -= 16) {
+		const biomes = nearestBiomes(table, world.climate(recorded.x, y, recorded.z))
+		const entry = recorded.beneath[next]
+		if (entry?.highest_y === y) {
+			if (!biomes.includes(entry.biome)) return false
+			listed.add(entry.biome)
+			next++
+		} else if (!biomes.some(b => listed.has(b))) {
+			return false
+		}
+	}
+	return next === recorded.beneath.length
 }
