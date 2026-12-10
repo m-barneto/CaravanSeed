@@ -13,3 +13,10 @@ Changes from upstream, to match 1.21.1:
 - `ChunkPos.asLong` packs negative coordinates like Java.
 - `NoiseChunk.getPreliminarySurfaceLevel` takes block coordinates, and `NoiseChunkGenerator.iterateNoiseColumn` gives its `NoiseChunk` block coordinates.
 - A `FlatCache` computes directly for a context marked `outsideNoiseChunk`, as Java does for points outside the `NoiseChunk`'s cache.
+- The lava level is `noise.min_y + 10` instead of -54, as Tectonic's `NoiseBasedChunkGeneratorMixin.fixLavaLevel` sets it (Tectonic's `SetHeightLimitsModifier` writes its config `min_y` into the noise settings).
+
+Changes from upstream for speed, each giving the same results:
+
+- A `SharedNoiseCache` per `NoiseChunkGenerator` and `RandomState` keeps preliminary surface levels and aquifer statuses across `NoiseChunk`s. A preliminary surface level is keyed by whether its column is outside the `NoiseChunk`'s flat cache; an aquifer status is shared only when every point it reads is outside it.
+- `FlatCache` keeps four quart columns instead of one, so the four corner columns of a cell don't evict each other. Outside a `NoiseChunk` it remembers the last block column when nothing in its argument reads y.
+- `Interpolated` remembers the corners of the last cell it read.

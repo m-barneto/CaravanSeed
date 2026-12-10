@@ -1,6 +1,7 @@
 import { BlockPos, BlockState, ChunkPos } from '../core/index.js'
 import type { PositionalRandom } from '../math/index.js'
 import { clamp, clampedMap, map } from '../math/index.js'
+import { computeIfAbsent } from '../util/index.js'
 import type { DensityFunction } from './DensityFunction.js'
 import type { NoiseChunk } from './NoiseChunk.js'
 import type { NoiseRouter } from './NoiseRouter.js'
@@ -196,9 +197,18 @@ export class NoiseAquifer implements Aquifer {
 		if (cached !== undefined) {
 			return cached
 		}
-		const status = this.computeFluid(x, y, z)
+		const status = this.dependsOnlyOnPointsOutsideFlatCache(x, z)
+			? computeIfAbsent(this.noiseChunk.sharedCache.aquiferStatuses, `${x} ${y} ${z}`, () => this.computeFluid(x, y, z))
+			: this.computeFluid(x, y, z)
 		this.aquiferCache[index] = status
 		return status
+	}
+
+	private dependsOnlyOnPointsOutsideFlatCache(x: number, z: number) {
+		const isOutside = (pointX: number, pointZ: number) => this.noiseChunk.isOutsideFlatCache(pointX, pointZ)
+		return NoiseAquifer.SURFACE_SAMPLING_OFFSETS_IN_CHUNKS.every(([chunkOffsetX, chunkOffsetZ]) => isOutside(x + (chunkOffsetX << 4), z + (chunkOffsetZ << 4)))
+			&& isOutside(Math.floor(x / 16), Math.floor(z / 16))
+			&& isOutside(Math.floor(x / 64), Math.floor(z / 64))
 	}
 
 	private computeFluid(x: number, y: number, z: number) {

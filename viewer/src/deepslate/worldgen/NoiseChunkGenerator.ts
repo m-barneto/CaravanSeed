@@ -5,7 +5,7 @@ import type { FluidPicker } from './Aquifer.js'
 import { FluidStatus } from './Aquifer.js'
 import type { BiomeSource } from './biome/index.js'
 import type { Heightmap } from './Heightmap.js'
-import { NoiseChunk } from './NoiseChunk.js'
+import { NoiseChunk, SharedNoiseCache } from './NoiseChunk.js'
 import type { NoiseGeneratorSettings } from './NoiseGeneratorSettings.js'
 import { NoiseSettings } from './NoiseSettings.js'
 import type { RandomState } from './RandomState.js'
@@ -13,6 +13,7 @@ import type { RandomState } from './RandomState.js'
 export class NoiseChunkGenerator {
 	private readonly noiseChunkCache: Map<bigint, NoiseChunk>
 	private readonly globalFluidPicker: FluidPicker
+	private readonly sharedCaches = new WeakMap<RandomState, SharedNoiseCache>()
 
 	constructor(
 		private readonly biomeSource: BiomeSource,
@@ -20,10 +21,11 @@ export class NoiseChunkGenerator {
 	) {
 		this.noiseChunkCache = new Map()
 
-		const lavaFluid = new FluidStatus(-54, BlockState.LAVA)
+		const lavaLevel = settings.noise.minY + 10
+		const lavaFluid = new FluidStatus(lavaLevel, BlockState.LAVA)
 		const defaultFluid = new FluidStatus(settings.seaLevel, settings.defaultFluid)
 		this.globalFluidPicker = (x, y, z) => {
-			if (y < Math.min(-54, settings.seaLevel)) {
+			if (y < Math.min(lavaLevel, settings.seaLevel)) {
 				return lavaFluid
 			}
 			return defaultFluid
@@ -55,7 +57,7 @@ export class NoiseChunkGenerator {
 		
 		const cellZ = Math.floor(blockZ / cellWidth)		
 
-		const noiseChunk = new NoiseChunk(1, cellCountY, minCellY, randomState, cellX * cellWidth, cellZ * cellWidth, this.settings.noise, this.settings.aquifersEnabled, this.globalFluidPicker)
+		const noiseChunk = new NoiseChunk(1, cellCountY, minCellY, randomState, cellX * cellWidth, cellZ * cellWidth, this.settings.noise, this.settings.aquifersEnabled, this.globalFluidPicker, this.sharedCacheFor(randomState))
 
 		for (let cellY = cellCountY - 1; cellY >= 0; cellY -= 1) {
 			for (let offY = cellHeight - 1; offY >= 0; offY -= 1) {
@@ -139,7 +141,16 @@ export class NoiseChunkGenerator {
 			const minX = ChunkPos.minBlockX(chunk.pos)
 			const minZ = ChunkPos.minBlockZ(chunk.pos)
 	
-			return new NoiseChunk(cellCountXZ, cellCountY, minCellY, randomState, minX, minZ, this.settings.noise, this.settings.aquifersEnabled, this.globalFluidPicker)
+			return new NoiseChunk(cellCountXZ, cellCountY, minCellY, randomState, minX, minZ, this.settings.noise, this.settings.aquifersEnabled, this.globalFluidPicker, this.sharedCacheFor(randomState))
 		})
+	}
+
+	private sharedCacheFor(randomState: RandomState) {
+		let sharedCache = this.sharedCaches.get(randomState)
+		if (sharedCache === undefined) {
+			sharedCache = new SharedNoiseCache()
+			this.sharedCaches.set(randomState, sharedCache)
+		}
+		return sharedCache
 	}
 }

@@ -230,28 +230,61 @@ export namespace DensityFunction {
 	}
 
 	export class FlatCache extends Wrapper {
-		private lastQuartX?: number
-		private lastQuartZ?: number
-		private lastValue: number = 0
+		private readonly slotQuartX = new Float64Array(4).fill(NaN)
+		private readonly slotQuartZ = new Float64Array(4).fill(NaN)
+		private readonly slotValue = new Float64Array(4)
+		private wrappedIgnoresY?: boolean
+		private lastOutsideX?: number
+		private lastOutsideZ?: number
+		private lastOutsideValue: number = 0
 		constructor(wrapped: DensityFunction) {
 			super(wrapped)
 		}
 		public compute(context: Context): number {
 			if (context.outsideNoiseChunk) {
-				return this.wrapped.compute(context)
+				this.wrappedIgnoresY ??= ignoresY(this.wrapped)
+				if (!this.wrappedIgnoresY) {
+					return this.wrapped.compute(context)
+				}
+				if (this.lastOutsideX !== context.x || this.lastOutsideZ !== context.z) {
+					this.lastOutsideValue = this.wrapped.compute(context)
+					this.lastOutsideX = context.x
+					this.lastOutsideZ = context.z
+				}
+				return this.lastOutsideValue
 			}
 			const quartX = context.x >> 2
 			const quartZ = context.z >> 2
-			if (this.lastQuartX !== quartX || this.lastQuartZ !== quartZ) {
-				this.lastValue = this.wrapped.compute(DensityFunction.context(quartX << 2, 0, quartZ << 2))
-				this.lastQuartX = quartX
-				this.lastQuartZ = quartZ
+			const slot = (quartX & 1) | ((quartZ & 1) << 1)
+			if (this.slotQuartX[slot] !== quartX || this.slotQuartZ[slot] !== quartZ) {
+				this.slotValue[slot] = this.wrapped.compute(DensityFunction.context(quartX << 2, 0, quartZ << 2))
+				this.slotQuartX[slot] = quartX
+				this.slotQuartZ[slot] = quartZ
 			}
-			return this.lastValue
+			return this.slotValue[slot]
 		}
 		public mapAll(visitor: Visitor) {
 			return visitor.map(new FlatCache(this.wrapped.mapAll(visitor)))
 		}
+	}
+
+	function ignoresY(density: DensityFunction) {
+		let ignores = true
+		density.mapAll({ map: (node) => {
+			ignores &&= readsNoY(node)
+			return node
+		} })
+		return ignores
+	}
+
+	function readsNoY(node: DensityFunction) {
+		if (node instanceof Noise) {
+			return node.yScale === 0
+		}
+		return node instanceof Constant || node instanceof FlatCache || node instanceof Cache2D || node instanceof CacheOnce
+			|| node instanceof CacheAllInCell || node instanceof Clamp || node instanceof Mapped || node instanceof Ap2
+			|| node instanceof RangeChoice || node instanceof Spline || node instanceof ShiftA || node instanceof ShiftB
+			|| node instanceof EndIslands || node instanceof BlendDensity
 	}
 
 	export class CacheAllInCell extends Wrapper {
@@ -315,6 +348,10 @@ export namespace DensityFunction {
 
 	export class Interpolated extends Wrapper {
 		private readonly values: Map<string, number>
+		private lastCellX = NaN
+		private lastCellY = NaN
+		private lastCellZ = NaN
+		private readonly lastCellCorners = new Float64Array(8).fill(NaN)
 		constructor(
 			wrapped: DensityFunction,
 			private readonly cellWidth: number = 4,
@@ -332,15 +369,30 @@ export namespace DensityFunction {
 			const firstX = Math.floor(blockX / w) * w
 			const firstY = Math.floor(blockY / h) * h
 			const firstZ = Math.floor(blockZ / w) * w
-			const noise000 = () => this.computeCorner(firstX, firstY, firstZ)
-			const noise001 = () => this.computeCorner(firstX, firstY, firstZ + w)
-			const noise010 = () => this.computeCorner(firstX, firstY + h, firstZ)
-			const noise011 = () => this.computeCorner(firstX, firstY + h, firstZ + w)
-			const noise100 = () => this.computeCorner(firstX + w, firstY, firstZ)
-			const noise101 = () => this.computeCorner(firstX + w, firstY, firstZ + w)
-			const noise110 = () => this.computeCorner(firstX + w, firstY + h, firstZ)
-			const noise111 = () => this.computeCorner(firstX + w, firstY + h, firstZ + w)
+			if (firstX !== this.lastCellX || firstY !== this.lastCellY || firstZ !== this.lastCellZ) {
+				this.lastCellX = firstX
+				this.lastCellY = firstY
+				this.lastCellZ = firstZ
+				this.lastCellCorners.fill(NaN)
+			}
+			const noise000 = () => this.cellCorner(0, firstX, firstY, firstZ)
+			const noise001 = () => this.cellCorner(1, firstX, firstY, firstZ + w)
+			const noise010 = () => this.cellCorner(2, firstX, firstY + h, firstZ)
+			const noise011 = () => this.cellCorner(3, firstX, firstY + h, firstZ + w)
+			const noise100 = () => this.cellCorner(4, firstX + w, firstY, firstZ)
+			const noise101 = () => this.cellCorner(5, firstX + w, firstY, firstZ + w)
+			const noise110 = () => this.cellCorner(6, firstX + w, firstY + h, firstZ)
+			const noise111 = () => this.cellCorner(7, firstX + w, firstY + h, firstZ + w)
 			return lazyLerp3(x, y, z, noise000, noise100, noise010, noise110, noise001, noise101, noise011, noise111)
+		}
+		private cellCorner(index: number, x: number, y: number, z: number) {
+			const known = this.lastCellCorners[index]
+			if (!Number.isNaN(known)) {
+				return known
+			}
+			const value = this.computeCorner(x, y, z)
+			this.lastCellCorners[index] = value
+			return value
 		}
 		private computeCorner(x: number, y: number, z: number) {
 			return computeIfAbsent(this.values, `${x} ${y} ${z}`, () => {

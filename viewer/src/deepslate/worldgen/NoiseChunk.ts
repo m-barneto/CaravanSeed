@@ -1,11 +1,17 @@
 import type { BlockState } from '../core/index.js'
 import { BlockPos, ChunkPos } from '../core/index.js'
 import { computeIfAbsent } from '../util/index.js'
-import type { FluidPicker } from './Aquifer.js'
+import type { FluidPicker, FluidStatus } from './Aquifer.js'
 import { Aquifer, NoiseAquifer } from './Aquifer.js'
 import type { DensityFunction } from './DensityFunction.js'
 import { NoiseSettings } from './NoiseSettings.js'
 import type { RandomState } from './RandomState.js'
+
+// Holds only results that are the same whichever NoiseChunk computes them.
+export class SharedNoiseCache {
+	public readonly preliminarySurfaceLevels = new Map<string, number>()
+	public readonly aquiferStatuses = new Map<string, FluidStatus>()
+}
 
 export class NoiseChunk {
 	private static readonly INTEGER_MAX_VALUE = 2147483647
@@ -16,7 +22,6 @@ export class NoiseChunk {
 	public readonly firstNoiseX: number
 	public readonly firstNoiseZ: number
 	public readonly noiseSizeXZ: number
-	private readonly preliminarySurfaceLevel: Map<bigint, number> = new Map()
 	private readonly aquifer: Aquifer
 	private readonly materialRule: MaterialRule
 	private readonly initialDensity: DensityFunction
@@ -31,6 +36,7 @@ export class NoiseChunk {
 		public readonly settings: NoiseSettings,
 		aquifersEnabled: boolean,
 		fluidPicker: FluidPicker,
+		public readonly sharedCache: SharedNoiseCache,
 	) {
 		this.cellWidth = NoiseSettings.cellWidth(settings)
 		this.cellHeight = NoiseSettings.cellHeight(settings)
@@ -60,9 +66,10 @@ export class NoiseChunk {
 	public getPreliminarySurfaceLevel(blockX: number, blockZ: number) {
 		const x = (blockX >> 2) << 2
 		const z = (blockZ >> 2) << 2
-		return computeIfAbsent(this.preliminarySurfaceLevel, ChunkPos.asLong(x, z), () => {
+		const outsideNoiseChunk = this.isOutsideFlatCache(x, z)
+		return computeIfAbsent(this.sharedCache.preliminarySurfaceLevels, `${x} ${z} ${outsideNoiseChunk}`, () => {
 			for (let y = this.settings.minY + this.settings.height; y >= this.settings.minY; y -= this.cellHeight) {
-				const density = this.initialDensity.compute(this.singlePointContext(x, y, z))
+				const density = this.initialDensity.compute({ x, y, z, outsideNoiseChunk })
 				if (density > 0.390625) {
 					return y
 				}
@@ -72,10 +79,13 @@ export class NoiseChunk {
 	}
 
 	public singlePointContext(x: number, y: number, z: number): DensityFunction.Context {
+		return { x, y, z, outsideNoiseChunk: this.isOutsideFlatCache(x, z) }
+	}
+
+	public isOutsideFlatCache(x: number, z: number) {
 		const quartX = (x >> 2) - this.firstNoiseX
 		const quartZ = (z >> 2) - this.firstNoiseZ
-		const inFlatCache = quartX >= 0 && quartZ >= 0 && quartX <= this.noiseSizeXZ && quartZ <= this.noiseSizeXZ
-		return { x, y, z, outsideNoiseChunk: !inFlatCache }
+		return quartX < 0 || quartZ < 0 || quartX > this.noiseSizeXZ || quartZ > this.noiseSizeXZ
 	}
 }
 
