@@ -23,6 +23,9 @@ const NUMBER_FIELDS: Partial<Record<EntryField, { label: string, unit: string }>
 	max_depth: { label: 'To depth', unit: 'blocks below ground' },
 	from: { label: 'Scores 0 at', unit: 'blocks above sea level' },
 	to: { label: 'Scores 1 at', unit: 'blocks above sea level' },
+	max_distance: { label: 'Scores 0 at', unit: 'blocks from the biome' },
+	radius: { label: 'Reads ground', unit: 'blocks around' },
+	tolerance: { label: 'Scores 0 at', unit: 'blocks between highest and lowest' },
 }
 
 const OPTIONAL_FIELDS: EntryField[] = ['min', 'max', 'min_depth', 'max_depth']

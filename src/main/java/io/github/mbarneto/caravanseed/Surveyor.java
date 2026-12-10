@@ -16,7 +16,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 
 /** Takes Sightings and Surveys from a level's generator and biome source without loading or generating chunks (ADR-0001). */
-public final class Surveyor {
+public final class Surveyor implements Surroundings {
     private final ChunkGenerator generator;
     private final MultiNoiseBiomeSource biomeSource;
     private final List<Pair<Climate.ParameterPoint, Holder<Biome>>> biomeTable;
@@ -38,7 +38,7 @@ public final class Surveyor {
     }
 
     public Sighting sight(int x, int z) {
-        int ground = generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heights, randomState);
+        int ground = groundHeight(x, z);
         BiomeReading surface = biomeAt(x, ground, z);
         return new Sighting(grid.regionAt(x, z), x, z, ground, generator.getSeaLevel(), surface.biome(), surface.tie());
     }
@@ -58,7 +58,13 @@ public final class Surveyor {
         return new Survey(sighting, List.copyOf(beneath), biomeTieBeneath);
     }
 
-    private BiomeReading biomeAt(int x, int y, int z) {
+    @Override
+    public int groundHeight(int x, int z) {
+        return generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heights, randomState);
+    }
+
+    @Override
+    public BiomeReading biomeAt(int x, int y, int z) {
         Climate.TargetPoint climate = randomState.sampler().sample(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
         return new BiomeReading(biomeSource.getNoiseBiome(climate), isBiomeTie(climate));
     }
@@ -91,6 +97,4 @@ public final class Surveyor {
                 + Mth.square(p.offset());
     }
 
-    private record BiomeReading(Holder<Biome> biome, boolean tie) {
-    }
 }

@@ -50,10 +50,10 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
         return constraints.stream().filter(c -> !c.test(survey)).findFirst();
     }
 
-    public double siteScore(Survey survey) {
+    public double siteScore(Survey survey, Surroundings surroundings) {
         double siteScore = 0;
         for (Score score : scores) {
-            siteScore += score.weight() * score.value(survey);
+            siteScore += score.weight() * score.value(survey, surroundings);
         }
         return siteScore;
     }

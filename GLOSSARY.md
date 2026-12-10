@@ -61,7 +61,11 @@ A rule that disqualifies a location from being a Start Site outright (e.g. "not 
 _Avoid_: Filter
 
 **Score**:
-One weighted measure, from 0 to 1, of how desirable a location is as a Start Site, judged from that location's Survey alone.
+One weighted measure, from 0 to 1, of how desirable a location is as a Start Site, judged from that location's Survey and, for some kinds, its Surroundings.
+
+**Surroundings**:
+What the world's own generation would produce around a location (ground heights and biomes at other points), read by Scores that judge more than the location itself, such as nearness to water or flatness. Never read for a Sighting, so such Scores never count in the Estimate.
+_Avoid_: Neighbourhood, area
 
 **Site Score**:
 The weighted sum of every Score at a location, used to rank locations that pass every Constraint.

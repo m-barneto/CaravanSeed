@@ -1,6 +1,6 @@
 import type { Region, RegionGrid } from './regionGrid.js'
 import { regionAt } from './regionGrid.js'
-import type { World } from './world.js'
+import type { BiomeReading, World } from './world.js'
 
 export type Sighting = { region: Region, x: number, z: number, groundHeight: number, seaLevel: number, surfaceBiome: string, biomeTie: boolean }
 
@@ -9,7 +9,14 @@ export type Beneath = { biome: string, highestY: number }
 // biomeTie also covers reads beneath whose biome isn't listed in beneath.
 export type Survey = { sighting: Sighting, beneath: Beneath[], biomeTie: boolean }
 
-export type Surveyor = {
+// What the world's own generation would produce around a location, for Scores that look beyond it.
+export type Surroundings = {
+	// The lowest Y above the solid ground.
+	groundHeight(x: number, z: number): number
+	biomeAt(x: number, y: number, z: number): BiomeReading
+}
+
+export type Surveyor = Surroundings & {
 	sight(x: number, z: number): Sighting
 	survey(x: number, z: number): Survey
 }
@@ -33,5 +40,5 @@ export function createSurveyor(world: World, grid: RegionGrid): Surveyor {
 		}
 		return { sighting, beneath, biomeTie }
 	}
-	return { sight, survey }
+	return { sight, survey, groundHeight: world.ground, biomeAt: world.biomeAt }
 }

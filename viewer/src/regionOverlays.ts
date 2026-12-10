@@ -95,7 +95,7 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, showStatus: (tex
 		const site = search.candidateSite
 		if (site !== null) {
 			const marker = L.circleMarker(toLatLng(site.x + 0.5, site.z + 0.5), { renderer, radius: 6, color: '#ffffff', weight: 2, fillColor: '#000000', fillOpacity: 1 })
-				.bindTooltip(candidateSiteDetails(search, settings!.data))
+				.bindTooltip(candidateSiteDetails(search))
 			layers.push(marker.addTo(candidateSitesLayer))
 		}
 		drawn.set(key, layers)

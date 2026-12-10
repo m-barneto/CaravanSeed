@@ -1,0 +1,6 @@
+{
+  "type": "water_distance",
+  "biomes": "#minecraft:is_river",
+  "max_distance": 128,
+  "weight": 1
+}

@@ -194,7 +194,7 @@ function inspectClickedBlocks(map: L.Map, pool: SearchPool, current: () => Shown
 		inspectorContent.replaceChildren(`Surveying block (${x}, ${z}) at its ground height…`)
 		pool.run({ kind: 'survey', world, search, x, z }, { urgent: true }).promise.then(result => {
 			if (!('survey' in result)) throw new Error(`Expected a Survey of block (${x}, ${z})`)
-			if (click === latestClick && current() === shown) inspectorContent.replaceChildren(...inspectorDetails(result.survey, data, searchOf(regionAt(search.regionGrid, x, z))))
+			if (click === latestClick && current() === shown) inspectorContent.replaceChildren(...inspectorDetails(result.survey, result.terms, data, searchOf(regionAt(search.regionGrid, x, z))))
 		}).catch((error: unknown) => {
 			if (click === latestClick) inspectorContent.replaceChildren(`Could not Survey block (${x}, ${z}): ${error}`)
 		})

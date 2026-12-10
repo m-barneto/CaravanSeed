@@ -58,7 +58,9 @@ public final class FixturesGameTest {
     private static final Map<String, String> SCORES = new TreeMap<>(Map.of(
             "region_centre", "{\"type\": \"region_centre\", \"weight\": 1}",
             "low_ground", "{\"type\": \"ground_height\", \"from\": 64, \"to\": 0, \"weight\": 0.5}",
-            "forest", "{\"type\": \"surface_biome\", \"biomes\": \"#minecraft:is_forest\", \"weight\": 0.25}"));
+            "forest", "{\"type\": \"surface_biome\", \"biomes\": \"#minecraft:is_forest\", \"weight\": 0.25}",
+            "near_ocean", "{\"type\": \"water_distance\", \"biomes\": \"#minecraft:is_ocean\", \"max_distance\": 96, \"weight\": 0.5}",
+            "flat_ground", "{\"type\": \"flat_ground\", \"radius\": 8, \"tolerance\": 6, \"weight\": 0.5}"));
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
     public static void writeFixtures(GameTestHelper helper) throws IOException, ReflectiveOperationException {

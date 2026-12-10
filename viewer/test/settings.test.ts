@@ -30,7 +30,13 @@ const MOD_BUILT_INS = {
 		'caravanseed:not_ocean': { type: 'surface_biome', not_in: '#minecraft:is_ocean' },
 		'caravanseed:not_river': { type: 'surface_biome', not_in: '#minecraft:is_river' },
 	},
-	scores: { 'caravanseed:region_centre': { type: 'region_centre', weight: 1 } },
+	scores: {
+		'caravanseed:flat_ground': { type: 'flat_ground', radius: 16, tolerance: 8, weight: 1 },
+		'caravanseed:forest': { type: 'surface_biome', biomes: '#minecraft:is_forest', weight: 0.5 },
+		'caravanseed:near_river': { type: 'water_distance', biomes: '#minecraft:is_river', max_distance: 128, weight: 1 },
+		'caravanseed:plains': { type: 'surface_biome', biomes: '#c:is_plains', weight: 0.5 },
+		'caravanseed:region_centre': { type: 'region_centre', weight: 1 },
+	},
 }
 
 describe('Constraints and Scores in force', () => {
@@ -51,11 +57,11 @@ describe('Constraints and Scores in force', () => {
 		const inForce = constraintsAndScoresInForce({ base: 'mod', packs })
 		expect(inForce).toEqual({
 			constraints: { ...MOD_BUILT_INS.constraints, ...packs.constraints },
-			scores: { 'caravanseed:region_centre': { type: 'region_centre', weight: 0.5 } },
+			scores: { ...MOD_BUILT_INS.scores, ...packs.scores },
 		})
 		const valid = validateSettings({ ...DEFAULT_SETTINGS, constraintsAndScores: { base: 'mod', packs } }, registry).constraintsAndScores
 		expect(valid.constraints.map(c => c.id)).toEqual(['caravanseed:above_sea_level', 'pack:dry', 'caravanseed:not_ocean'])
-		expect(valid.scores.map(s => [s.id, s.weight])).toEqual([['caravanseed:region_centre', 0.5]])
+		expect(valid.scores.map(s => [s.id, s.weight])).toEqual([['caravanseed:flat_ground', 1], ['caravanseed:forest', 0.5], ['caravanseed:near_river', 1], ['caravanseed:plains', 0.5], ['caravanseed:region_centre', 0.5]])
 	})
 })
 
@@ -130,7 +136,7 @@ describe('cache keys', () => {
 describe('validateSettings', () => {
 	test('accepts the defaults and the changed settings', () => {
 		expect(validateSettings(DEFAULT_SETTINGS, registry).regionGrid).toEqual(DEFAULT_SETTINGS.regionGrid)
-		expect(validateSettings(changed, registry).constraintsAndScores.scores.map(s => s.id)).toEqual(['pack:centre', 'fixture:forest', 'pack:forest', 'fixture:low_ground', 'fixture:region_centre'])
+		expect(validateSettings(changed, registry).constraintsAndScores.scores.map(s => s.id)).toEqual(['pack:centre', 'fixture:flat_ground', 'fixture:forest', 'pack:forest', 'fixture:low_ground', 'fixture:near_ocean', 'fixture:region_centre'])
 	})
 
 	test('reports every invalid part at once', () => {

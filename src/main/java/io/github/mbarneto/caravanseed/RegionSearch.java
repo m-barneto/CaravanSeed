@@ -57,7 +57,7 @@ public record RegionSearch(Region region, List<JudgedSighting> sightings, List<J
                 for (int dz = cellZ; dz < cellZ + grid.coarseSpacing(); dz += grid.fineSpacing()) {
                     if (outsideMargin(grid, dx) && outsideMargin(grid, dz)) {
                         Survey survey = surveyor.survey(region.minBlockX() + dx, region.minBlockZ() + dz);
-                        surveys.add(new JudgedSurvey(survey, data.ruledOutBy(survey), data.siteScore(survey)));
+                        surveys.add(new JudgedSurvey(survey, data.ruledOutBy(survey), data.siteScore(survey, surveyor)));
                     }
                 }
             }

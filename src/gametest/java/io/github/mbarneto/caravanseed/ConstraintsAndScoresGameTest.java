@@ -24,6 +24,17 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class ConstraintsAndScoresGameTest {
     private static final int SEA_LEVEL = 63;
     private static final RegionGrid GRID = new RegionGrid(512, 4, 64, 32, 4);
+    private static final Surroundings NOWHERE = new Surroundings() {
+        @Override
+        public int groundHeight(int x, int z) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public BiomeReading biomeAt(int x, int y, int z) {
+            throw new UnsupportedOperationException();
+        }
+    };
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
     public static void surfaceBiomeConstraintJudgesTheSurfaceBiome(GameTestHelper helper) {
@@ -80,9 +91,9 @@ public final class ConstraintsAndScoresGameTest {
                 "dislikes_forests", "{\"type\": \"surface_biome\", \"biomes\": \"#minecraft:is_forest\", \"weight\": -1}",
                 "ignores_plains", "{\"type\": \"surface_biome\", \"biomes\": \"minecraft:plains\", \"weight\": 0}"));
 
-        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.PLAINS, 70)), 2.5, "plains");
-        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.FOREST, 70)), -1.0, "forest");
-        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.DESERT, 70)), 0.0, "desert");
+        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.PLAINS, 70), NOWHERE), 2.5, "plains");
+        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.FOREST, 70), NOWHERE), -1.0, "forest");
+        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.DESERT, 70), NOWHERE), 0.0, "desert");
         helper.assertTrue(data.scores().stream().allMatch(s -> s instanceof Score.JudgesSighting), "surface_biome judges a Sighting");
         helper.succeed();
     }
@@ -94,10 +105,10 @@ public final class ConstraintsAndScoresGameTest {
         ConstraintsAndScores lower = parse(helper, Map.of(), Map.of("lower",
                 "{\"type\": \"ground_height\", \"from\": 40, \"to\": 0, \"weight\": 1}"));
 
-        helper.assertValueEqual(higher.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL - 5)), 0.0, "below from");
-        helper.assertValueEqual(higher.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 10)), 0.25, "a quarter of the way");
-        helper.assertValueEqual(higher.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 50)), 1.0, "above to");
-        helper.assertValueEqual(lower.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 10)), 0.75, "from above to prefers lower ground");
+        helper.assertValueEqual(higher.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL - 5), NOWHERE), 0.0, "below from");
+        helper.assertValueEqual(higher.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 10), NOWHERE), 0.25, "a quarter of the way");
+        helper.assertValueEqual(higher.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 50), NOWHERE), 1.0, "above to");
+        helper.assertValueEqual(lower.siteScore(survey(helper, Biomes.PLAINS, SEA_LEVEL + 10), NOWHERE), 0.75, "from above to prefers lower ground");
         helper.assertTrue(higher.scores().getFirst() instanceof Score.JudgesSighting, "ground_height judges a Sighting");
         helper.succeed();
     }
@@ -106,12 +117,48 @@ public final class ConstraintsAndScoresGameTest {
     public static void regionCentreScoreFallsFromTheCentreToTheMarginsInnerEdge(GameTestHelper helper) {
         ConstraintsAndScores data = parse(helper, Map.of(), Map.of("centre", "{\"type\": \"region_centre\", \"weight\": 1}"));
 
-        helper.assertValueEqual(data.siteScore(survey(helper, 256, 256)), 1.0, "centre");
-        helper.assertValueEqual(data.siteScore(survey(helper, 256 + 96, 256)), 0.5, "halfway to the margin");
-        helper.assertValueEqual(data.siteScore(survey(helper, 256 - 192, 256)), 0.0, "margin's inner edge");
-        helper.assertValueEqual(data.siteScore(survey(helper, 64, 64)), 0.0, "corner beyond the inner edge");
-        helper.assertValueEqual(data.siteScore(survey(helper, -256, -256 + 96)), 0.5, "halfway in a negative Region");
+        helper.assertValueEqual(data.siteScore(survey(helper, 256, 256), NOWHERE), 1.0, "centre");
+        helper.assertValueEqual(data.siteScore(survey(helper, 256 + 96, 256), NOWHERE), 0.5, "halfway to the margin");
+        helper.assertValueEqual(data.siteScore(survey(helper, 256 - 192, 256), NOWHERE), 0.0, "margin's inner edge");
+        helper.assertValueEqual(data.siteScore(survey(helper, 64, 64), NOWHERE), 0.0, "corner beyond the inner edge");
+        helper.assertValueEqual(data.siteScore(survey(helper, -256, -256 + 96), NOWHERE), 0.5, "halfway in a negative Region");
         helper.assertTrue(data.scores().getFirst() instanceof Score.JudgesSighting, "region_centre judges a Sighting");
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
+    public static void waterDistanceScoreFallsWithDistanceToTheNearestWaterBiomeAtSeaLevel(GameTestHelper helper) {
+        ConstraintsAndScores data = parse(helper, Map.of(), Map.of("near_river",
+                "{\"type\": \"water_distance\", \"biomes\": \"#minecraft:is_river\", \"max_distance\": 128, \"weight\": 1}"));
+        Surroundings.BiomeReading river = new Surroundings.BiomeReading(biome(helper, Biomes.RIVER), false);
+        Surroundings.BiomeReading tiedRiver = new Surroundings.BiomeReading(biome(helper, Biomes.RIVER), true);
+        Surroundings.BiomeReading plains = new Surroundings.BiomeReading(biome(helper, Biomes.PLAINS), false);
+        Survey survey = survey(helper, Biomes.PLAINS, 70);
+
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 0, (x, y, z) -> y == SEA_LEVEL && x == 48 && z == -64 ? river : plains)),
+                0.375, "river 80 blocks away");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 0, (x, y, z) -> x == 0 && z == 0 ? river : plains)), 1.0, "river beneath");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 0, (x, y, z) -> x == 96 && z == 96 ? river : plains)), 0.0,
+                "river beyond max_distance on the diagonal");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 0, (x, y, z) -> x == 0 && z == 0 ? tiedRiver
+                : x == 64 && z == 0 ? river : plains)), 0.5, "a river with a Biome Tie never counts");
+        helper.assertFalse(data.scores().getFirst() instanceof Score.JudgesSighting, "water_distance needs a full Survey");
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
+    public static void flatGroundScoreFallsWithTheHeightRangeAroundTheLocation(GameTestHelper helper) {
+        ConstraintsAndScores data = parse(helper, Map.of(), Map.of("flat",
+                "{\"type\": \"flat_ground\", \"radius\": 16, \"tolerance\": 8, \"weight\": 1}"));
+        Survey survey = survey(helper, Biomes.PLAINS, 70);
+
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 70)), 1.0, "flat");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> x == 16 && z == -16 ? 72 : x == -16 && z == 0 ? 68 : 70)), 0.5,
+                "4 blocks between highest and lowest");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> x == 0 && z == 16 ? 90 : 70)), 0.0, "beyond tolerance");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> x == 8 && z == 8 ? 90 : 70)), 1.0,
+                "ground between the points read is not judged");
+        helper.assertFalse(data.scores().getFirst() instanceof Score.JudgesSighting, "flat_ground needs a full Survey");
         helper.succeed();
     }
 
@@ -151,6 +198,17 @@ public final class ConstraintsAndScoresGameTest {
                 "unknown_tag", "{\"type\": \"surface_biome\", \"in\": \"#minecraft:is_candy\"}",
                 "both_in_and_not_in", "{\"type\": \"surface_biome\", \"in\": \"minecraft:plains\", \"not_in\": \"minecraft:forest\"}",
                 "not_an_object", "[]");
+        Map<String, String> invalidScores = Map.of(
+                "no_reach", "{\"type\": \"water_distance\", \"biomes\": \"#minecraft:is_river\", \"max_distance\": 0, \"weight\": 1}",
+                "no_tolerance", "{\"type\": \"flat_ground\", \"radius\": 16, \"tolerance\": 0, \"weight\": 1}");
+        invalidScores.forEach((name, text) -> {
+            try {
+                parse(helper, Map.of(), Map.of(name, text));
+                helper.fail(name + " loaded");
+            } catch (IllegalArgumentException e) {
+                helper.assertTrue(e.getMessage().contains("test:" + name), name + " is named in: " + e.getMessage());
+            }
+        });
         invalid.forEach((name, text) -> {
             try {
                 parse(helper, Map.of(name, text), Map.of());
@@ -176,7 +234,8 @@ public final class ConstraintsAndScoresGameTest {
         helper.assertFalse(data.passes(survey(helper, Biomes.WARM_OCEAN, SEA_LEVEL + 1)), "an ocean fails");
         helper.assertFalse(data.passes(survey(helper, Biomes.FROZEN_RIVER, SEA_LEVEL + 1)), "a river fails");
         helper.assertFalse(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL)), "ground at sea level fails");
-        helper.assertValueEqual(data.siteScore(survey(helper, 256, 256)), 1.0, "region_centre with weight 1 at the centre");
+        helper.assertValueEqual(data.estimate(survey(helper, 256, 256).sighting()), 1.5, "region_centre and plains at the centre");
+        helper.assertValueEqual(data.scores().size(), 5, "Scores");
         helper.succeed();
     }
 
@@ -198,6 +257,34 @@ public final class ConstraintsAndScoresGameTest {
 
     private static Survey survey(GameTestHelper helper, int x, int z) {
         return new Survey(new Sighting(GRID.regionAt(x, z), x, z, SEA_LEVEL + 1, SEA_LEVEL, biome(helper, Biomes.PLAINS), false), List.of(), false);
+    }
+
+    private static Surroundings surroundings(GroundHeight heights) {
+        return surroundings(heights, (x, y, z) -> {
+            throw new UnsupportedOperationException();
+        });
+    }
+
+    private static Surroundings surroundings(GroundHeight heights, BiomeAt biomes) {
+        return new Surroundings() {
+            @Override
+            public int groundHeight(int x, int z) {
+                return heights.at(x, z);
+            }
+
+            @Override
+            public BiomeReading biomeAt(int x, int y, int z) {
+                return biomes.at(x, y, z);
+            }
+        };
+    }
+
+    private interface GroundHeight {
+        int at(int x, int z);
+    }
+
+    private interface BiomeAt {
+        Surroundings.BiomeReading at(int x, int y, int z);
     }
 
     private static Holder<Biome> biome(GameTestHelper helper, ResourceKey<Biome> key) {
