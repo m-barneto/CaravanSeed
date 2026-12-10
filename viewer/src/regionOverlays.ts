@@ -46,7 +46,7 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, showStatus: (tex
 	const regionsLayer = L.layerGroup().addTo(map)
 	const regionSearchesLayer = L.layerGroup().addTo(map)
 	const candidateSitesLayer = L.layerGroup().addTo(map)
-	L.control.layers(undefined, { 'Regions': regionsLayer, 'Region Searches': regionSearchesLayer, 'Candidate Sites': candidateSitesLayer }, { collapsed: false }).addTo(map)
+	const layers = L.control.layers(undefined, { 'Regions': regionsLayer, 'Region Searches': regionSearchesLayer, 'Candidate Sites': candidateSitesLayer }, { collapsed: false }).addTo(map)
 
 	const legend = new L.Control({ position: 'bottomright' })
 	legend.onAdd = () => {
@@ -182,7 +182,7 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, showStatus: (tex
 	}
 
 	map.on('moveend overlayadd overlayremove', refresh)
-	return { searchOf: (region: RegionCoords) => searches.get(regionKey(region)), show }
+	return { layers, searchOf: (region: RegionCoords) => searches.get(regionKey(region)), show }
 }
 
 function screenBounds(map: L.Map): BlockBounds {
