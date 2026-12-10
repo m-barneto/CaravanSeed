@@ -16,7 +16,7 @@ export function formatViewState(state: ViewState): string {
 	return new URLSearchParams({ seed: state.seed.toString(), x: String(state.x), z: String(state.z), zoom: String(state.zoom) }).toString()
 }
 
-function parseSeed(text: string): bigint {
+export function parseSeed(text: string): bigint {
 	if (!/^-?\d+$/.test(text)) throw new Error(`The seed must be a whole number, not "${text}"`)
 	const seed = BigInt(text)
 	if (BigInt.asIntN(64, seed) !== seed) throw new Error(`The seed ${text} doesn't fit in 64 bits`)

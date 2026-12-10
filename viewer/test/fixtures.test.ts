@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { createRegionGrid } from '../src/regionGrid.js'
 import type { Survey } from '../src/surveyor.js'
 import { createSurveyor } from '../src/surveyor.js'
-import { parseTectonicConfig } from '../src/tectonic.js'
+import { parseTectonicConfig } from '../src/tectonicSettings.js'
 import type { BiomeTableEntry, Climate, DatapackFile, World } from '../src/world.js'
 import { createWorld, nearestBiomes } from '../src/world.js'
 
@@ -86,6 +86,23 @@ describe.each(['tectonic-default', 'tectonic-variant'])('%s', settings => {
 		}
 		expect(mismatches).toEqual([])
 	}, 600_000)
+})
+
+test('a world keeps its own settings after a world with other settings is created', () => {
+	const settingsOf = (name: string) => parseTectonicConfig(readFileSync(join(FIXTURES, name, 'tectonic.json'), 'utf8'))
+	const table: BiomeTableEntry[] = readJson(join(FIXTURES, 'tectonic-default/overworld_biome_table.json')).entries
+	const fixture = readJson(join(FIXTURES, 'tectonic-default/seed_12345.json'))
+	const world = createWorld(datapacks, settingsOf('tectonic-default'), BigInt(fixture.seed), table)
+	createWorld(datapacks, settingsOf('tectonic-variant'), BigInt(fixture.seed), table)
+	const points: Point[] = fixture.points.slice(0, 100)
+	expect(points.map(p => [world.ground(p.x, p.z), ...world.climate(p.x, p.ground, p.z)])).toEqual(points.map(p => [p.ground, ...p.climate]))
+}, 120_000)
+
+test('Tectonic\'s min_y and max_y set the noise settings\' build limits', () => {
+	const table: BiomeTableEntry[] = readJson(join(FIXTURES, 'tectonic-default/overworld_biome_table.json')).entries
+	const config = parseTectonicConfig(readFileSync(join(FIXTURES, 'tectonic-default/tectonic.json'), 'utf8'))
+	const world = createWorld(datapacks, { ...config, global_terrain: { ...config.global_terrain, min_y: -128, max_y: 384 } }, 12345n, table)
+	expect(world.minY).toBe(-128)
 })
 
 function surveyJson(survey: Survey): RecordedSurvey {

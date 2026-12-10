@@ -1,20 +1,25 @@
 import L from 'leaflet'
 import type { ConstraintsAndScores } from './constraintsAndScores.js'
-import type { RegionGrid } from './regionGrid.js'
+import { LruMap } from './lru.js'
 import type { RegionSearch } from './regionSearch.js'
 import type { BlockBounds, RegionCoords } from './regionView.js'
 import { regionsOnScreen, regionsVisibleAtZoom } from './regionView.js'
-import type { SearchWorkerRequest, SearchWorkerResult } from './searchWorker.js'
+import type { SearchSettingsRequest, SearchWorkerRequest, SearchWorkerResult } from './searchWorker.js'
 import { candidateSiteDetails } from './siteDetails.js'
 import type { PoolJob, WorkerPool } from './workerPool.js'
+import type { WorldRequest } from './worldgenWorker.js'
 
 export type SearchPool = WorkerPool<SearchWorkerRequest, SearchWorkerResult>
+
+// key is the same for every seed and settings that give the same Region Searches.
+export type SearchSettings = { key: string, world: WorldRequest, search: SearchSettingsRequest, data: ConstraintsAndScores }
 
 const BIOME_TIE_COLOUR = '#00ffff'
 const RULED_OUT_COLOUR = '#e8392f'
 const REFINED_CELL_COLOUR = '#ffeb3b'
 const REGION_COLOUR = '#ffffff'
 const VIRIDIS: [number, number, number][] = [[68, 1, 84], [33, 145, 140], [253, 231, 37]]
+const CACHED_SETTINGS = 8
 
 export function toLatLng(x: number, z: number) {
 	return L.latLng(-z, x)
@@ -36,7 +41,7 @@ function regionKey({ x, z }: RegionCoords) {
 	return `${x},${z}`
 }
 
-export function addRegionOverlays(map: L.Map, pool: SearchPool, seed: string, grid: RegionGrid, data: ConstraintsAndScores, showStatus: (text: string) => void) {
+export function addRegionOverlays(map: L.Map, pool: SearchPool, showStatus: (text: string) => void) {
 	const renderer = L.canvas({ padding: 0.5 })
 	const regionsLayer = L.layerGroup().addTo(map)
 	const regionSearchesLayer = L.layerGroup().addTo(map)
@@ -59,19 +64,21 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, seed: string, gr
 	}
 	legend.addTo(map)
 
-	const lowestSiteScore = data.scores.reduce((sum, score) => sum + Math.min(0, score.weight), 0)
-	const highestSiteScore = data.scores.reduce((sum, score) => sum + Math.max(0, score.weight), 0)
-	const colourOf = (ruledOutBy: string | null, biomeTie: boolean, score: number) =>
-		biomeTie ? BIOME_TIE_COLOUR : ruledOutBy !== null ? RULED_OUT_COLOUR : heatColour((score - lowestSiteScore) / (highestSiteScore - lowestSiteScore))
-
-	const searches = new Map<string, RegionSearch>()
+	const searchesBySettings = new LruMap<string, Map<string, RegionSearch>>(CACHED_SETTINGS)
+	let settings: SearchSettings | undefined
+	let searches = new Map<string, RegionSearch>()
+	let lowestSiteScore = 0
+	let highestSiteScore = 0
 	const pending = new Map<string, PoolJob<SearchWorkerResult>>()
 	const drawn = new Map<string, L.Layer[]>()
 	const failures: string[] = []
 	let onScreen = new Set<string>()
 
+	const colourOf = (ruledOutBy: string | null, biomeTie: boolean, score: number) =>
+		biomeTie ? BIOME_TIE_COLOUR : ruledOutBy !== null ? RULED_OUT_COLOUR : heatColour((score - lowestSiteScore) / (highestSiteScore - lowestSiteScore))
+
 	function draw(key: string, search: RegionSearch) {
-		const { coarseSpacing, fineSpacing } = grid
+		const { coarseSpacing, fineSpacing } = search.region.grid
 		const half = coarseSpacing / 2
 		const shape = { renderer, interactive: false }
 		const searchShapes = L.layerGroup()
@@ -88,7 +95,7 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, seed: string, gr
 		const site = search.candidateSite
 		if (site !== null) {
 			const marker = L.circleMarker(toLatLng(site.x + 0.5, site.z + 0.5), { renderer, radius: 6, color: '#ffffff', weight: 2, fillColor: '#000000', fillOpacity: 1 })
-				.bindTooltip(candidateSiteDetails(search, data))
+				.bindTooltip(candidateSiteDetails(search, settings!.data))
 			layers.push(marker.addTo(candidateSitesLayer))
 		}
 		drawn.set(key, layers)
@@ -102,17 +109,20 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, seed: string, gr
 		drawn.delete(key)
 	}
 
-	function request(region: RegionCoords) {
+	function request(region: RegionCoords, { world, search }: SearchSettings) {
 		const key = regionKey(region)
-		const job = pool.run({ kind: 'search', seed, regionX: region.x, regionZ: region.z })
+		const job = pool.run({ kind: 'search', world, search, regionX: region.x, regionZ: region.z })
+		const searchesOfJob = searches
 		pending.set(key, job)
 		job.promise.then(result => {
 			if (!('search' in result)) throw new Error(`Expected a Region Search for Region (${key})`)
-			searches.set(key, result.search)
+			searchesOfJob.set(key, result.search)
+			if (searchesOfJob !== searches) return
 			if (pending.get(key) === job) pending.delete(key)
 			if (onScreen.has(key) && !drawn.has(key)) draw(key, result.search)
 			updateStatus()
 		}).catch((error: unknown) => {
+			if (searchesOfJob !== searches) return
 			if (pending.get(key) === job) pending.delete(key)
 			failures.push(`Region (${key}): ${error}`)
 			updateStatus()
@@ -120,7 +130,8 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, seed: string, gr
 	}
 
 	function updateStatus() {
-		if (!regionsVisibleAtZoom(grid, map.getZoom())) {
+		if (!settings) return
+		if (!regionsVisibleAtZoom(settings.search.regionGrid, map.getZoom())) {
 			showStatus('Zoom in to see Regions and their Region Searches.')
 			return
 		}
@@ -130,10 +141,11 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, seed: string, gr
 	}
 
 	function refresh() {
-		const visible = regionsOnScreen(grid, screenBounds(map), map.getZoom())
+		const visible = settings ? regionsOnScreen(settings.search.regionGrid, screenBounds(map), map.getZoom()) : []
 		onScreen = new Set(visible.map(regionKey))
 		regionsLayer.clearLayers()
 		for (const { x, z } of visible) {
+			const grid = settings!.search.regionGrid
 			L.rectangle(blockSquare(x * grid.size, z * grid.size, grid.size), { renderer, interactive: false, fill: false, color: REGION_COLOUR, weight: 1 }).addTo(regionsLayer)
 		}
 		const searching = map.hasLayer(regionSearchesLayer) || map.hasLayer(candidateSitesLayer)
@@ -150,14 +162,27 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, seed: string, gr
 			const key = regionKey(region)
 			const search = searches.get(key)
 			if (search && !drawn.has(key)) draw(key, search)
-			else if (!search && searching && !pending.has(key)) request(region)
+			else if (!search && searching && !pending.has(key)) request(region, settings!)
 		}
 		updateStatus()
 	}
 
+	function show(shown: SearchSettings | undefined) {
+		for (const job of pending.values()) job.cancel()
+		pending.clear()
+		for (const key of [...drawn.keys()]) undraw(key)
+		failures.length = 0
+		settings = shown
+		if (shown) {
+			searches = searchesBySettings.getOrCreate(shown.key, () => new Map())
+			lowestSiteScore = shown.data.scores.reduce((sum, score) => sum + Math.min(0, score.weight), 0)
+			highestSiteScore = shown.data.scores.reduce((sum, score) => sum + Math.max(0, score.weight), 0)
+		}
+		refresh()
+	}
+
 	map.on('moveend overlayadd overlayremove', refresh)
-	refresh()
-	return { searchOf: (region: RegionCoords) => searches.get(regionKey(region)) }
+	return { searchOf: (region: RegionCoords) => searches.get(regionKey(region)), show }
 }
 
 function screenBounds(map: L.Map): BlockBounds {

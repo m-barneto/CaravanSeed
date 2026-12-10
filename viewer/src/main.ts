@@ -1,52 +1,71 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { LruMap } from './lru.js'
 import { addRegionOverlays, toLatLng } from './regionOverlays.js'
-import type { SearchPool } from './regionOverlays.js'
-import type { RegionSearch } from './regionSearch.js'
+import type { SearchPool, SearchSettings } from './regionOverlays.js'
 import { regionAt } from './regionGrid.js'
-import { constraintsAndScores, regionGrid } from './searchSettings.js'
+import type { RegionSearch } from './regionSearch.js'
+import type { Settings } from './settings.js'
+import { DEFAULT_SETTINGS, formatSettings, parseSettings, searchKey, validateSettings, worldKey } from './settings.js'
+import { createSettingsPanel } from './settingsPanel.js'
 import { inspectorDetails } from './siteDetails.js'
 import type { TileRequest, TileResponse } from './tileWorker.js'
-import { formatViewState, parseViewState } from './viewState.js'
+import type { ViewState } from './viewState.js'
+import { formatViewState, parseSeed, parseViewState } from './viewState.js'
 import type { PoolJob } from './workerPool.js'
 import { WorkerPool } from './workerPool.js'
+import type { WorldRequest } from './worldgenWorker.js'
 
 const CLOSEST_TILE_ZOOM = -2
 const CLOSEST_ZOOM = 0
 const FARTHEST_ZOOM = -8
 const TILE_SIZE = 256
+const CACHED_TILES = 256
 
 type TilePixels = Exclude<TileResponse, { error: string }>
+
+type Shown = { seed: bigint, settings: Settings, search: SearchSettings }
 
 const mapElement = document.getElementById('map')!
 const statusElement = document.getElementById('status')!
 const inspectorElement = document.getElementById('inspector')!
-try {
-	showMap()
-} catch (error) {
+const settingsElement = document.getElementById('settings')!
+showMap().catch((error: unknown) => {
 	mapElement.className = 'error'
 	mapElement.textContent = String(error)
 	throw error
-}
+})
 
-function showMap() {
-	const view = parseViewState(location.search)
-	const seed = view.seed.toString()
+async function showMap() {
+	const { worldgenData } = await import('./worldgenData.js')
+	const worldgenJson = JSON.stringify(worldgenData)
 	const workerCount = Math.max(1, Math.min(8, navigator.hardwareConcurrency - 1))
-	const tilePool = new WorkerPool<TileRequest, TilePixels>(() => new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' }), workerCount)
-	const searchPool: SearchPool = new WorkerPool(() => new Worker(new URL('./searchWorker.ts', import.meta.url), { type: 'module' }), workerCount)
+	const tilePool = new WorkerPool<TileRequest, TilePixels>(() => startWorker(new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' }), worldgenJson), workerCount)
+	const searchPool: SearchPool = new WorkerPool(() => startWorker(new Worker(new URL('./searchWorker.ts', import.meta.url), { type: 'module' }), worldgenJson), workerCount)
 	const jobs = new WeakMap<HTMLElement, PoolJob<TilePixels>>()
+	const tiles = new LruMap<string, Uint8ClampedArray<ArrayBuffer>>(CACHED_TILES)
+	let tileWorld: WorldRequest | undefined
 
 	class BiomeLayer extends L.GridLayer {
 		createTile(coords: L.Coords, done: L.DoneCallback) {
 			const canvas = document.createElement('canvas')
 			canvas.width = canvas.height = TILE_SIZE
+			const world = tileWorld!
+			const key = `${world.key} ${coords.z} ${coords.x} ${coords.y}`
+			const paint = (pixels: Uint8ClampedArray<ArrayBuffer>) => canvas.getContext('2d')!.putImageData(new ImageData(pixels, TILE_SIZE, TILE_SIZE), 0, 0)
+			const cached = tiles.get(key)
+			if (cached) {
+				paint(cached)
+				queueMicrotask(() => done(undefined, canvas))
+				return canvas
+			}
 			const blocksPerPixel = 2 ** -coords.z
-			const job = tilePool.run({ seed, originX: coords.x * TILE_SIZE * blocksPerPixel, originZ: coords.y * TILE_SIZE * blocksPerPixel, blocksPerPixel, size: TILE_SIZE })
+			const job = tilePool.run({ world, originX: coords.x * TILE_SIZE * blocksPerPixel, originZ: coords.y * TILE_SIZE * blocksPerPixel, blocksPerPixel, size: TILE_SIZE })
 			jobs.set(canvas, job)
 			job.promise.then(
 				({ pixels }) => {
-					canvas.getContext('2d')!.putImageData(new ImageData(pixels, TILE_SIZE, TILE_SIZE), 0, 0)
+					tiles.set(key, pixels)
+					paint(pixels)
 					done(undefined, canvas)
 				},
 				error => done(error, canvas),
@@ -56,34 +75,113 @@ function showMap() {
 	}
 
 	const map = L.map(mapElement, { crs: L.CRS.Simple, minZoom: FARTHEST_ZOOM, maxZoom: CLOSEST_ZOOM })
-	new BiomeLayer({ tileSize: TILE_SIZE, className: 'biome-tiles', minZoom: FARTHEST_ZOOM, maxNativeZoom: CLOSEST_TILE_ZOOM, maxZoom: CLOSEST_ZOOM })
+	const biomeLayer = new BiomeLayer({ tileSize: TILE_SIZE, className: 'biome-tiles', minZoom: FARTHEST_ZOOM, maxNativeZoom: CLOSEST_TILE_ZOOM, maxZoom: CLOSEST_ZOOM })
 		.on('tileunload', (event: L.TileEvent) => jobs.get(event.tile)?.cancel())
-		.addTo(map)
-	map.setView(toLatLng(view.x, view.z), Math.min(CLOSEST_ZOOM, Math.max(FARTHEST_ZOOM, view.zoom)))
-	map.on('moveend', () => {
-		const centre = map.getCenter()
-		const search = formatViewState({ seed: view.seed, x: Math.round(centre.lng), z: Math.round(-centre.lat), zoom: map.getZoom() })
-		history.replaceState(null, '', `?${search}`)
+	const overlays = addRegionOverlays(map, searchPool, text => { statusElement.textContent = text })
+	let shown: Shown | undefined
+	const inspector = inspectClickedBlocks(map, searchPool, () => shown, region => overlays.searchOf(region))
+
+	const panel = createSettingsPanel(settingsElement, {
+		onChange: (seedText, settings) => {
+			if (show(seedText, settings)) history.pushState(null, '', locationOf(shown!))
+		},
+		onError: showInvalid,
 	})
-	const overlays = addRegionOverlays(map, searchPool, seed, regionGrid, constraintsAndScores, text => { statusElement.textContent = text })
-	inspectClickedBlocks(map, searchPool, seed, region => overlays.searchOf(region))
+
+	function show(seedText: string, settings: Settings) {
+		let seed: bigint
+		let valid: ReturnType<typeof validateSettings>
+		try {
+			seed = parseSeed(seedText)
+			valid = validateSettings(settings, worldgenData.biomeRegistry)
+		} catch (error) {
+			showInvalid((error as Error).message)
+			return false
+		}
+		const world: WorldRequest = { key: worldKey(seed, settings.tectonic), seed: seed.toString(), tectonic: settings.tectonic }
+		const search = { key: searchKey(seed, settings), regionGrid: valid.regionGrid, constraintsAndScores: settings.constraintsAndScores }
+		shown = { seed, settings, search: { key: search.key, world, search, data: valid.constraintsAndScores } }
+		panel.showErrors(null)
+		if (tileWorld?.key !== world.key) {
+			tileWorld = world
+			biomeLayer.redraw()
+		}
+		biomeLayer.addTo(map)
+		overlays.show(shown.search)
+		return true
+	}
+
+	function showInvalid(message: string) {
+		shown = undefined
+		biomeLayer.remove()
+		overlays.show(undefined)
+		inspector.clear()
+		panel.showErrors(message)
+		statusElement.textContent = `Nothing is drawn until the settings are fixed: ${message}`
+	}
+
+	function locationOf({ seed, settings }: Shown) {
+		const centre = map.getCenter()
+		const view: ViewState = { seed, x: Math.round(centre.lng), z: Math.round(-centre.lat), zoom: map.getZoom() }
+		const settingsParams = formatSettings(settings)
+		return `?${formatViewState(view)}${settingsParams === '' ? '' : `&${settingsParams}`}`
+	}
+
+	function showLocation() {
+		const view = parseViewState(location.search)
+		// setView fires moveend, which must not write the previous settings into this history entry.
+		shown = undefined
+		map.setView(toLatLng(view.x, view.z), Math.min(CLOSEST_ZOOM, Math.max(FARTHEST_ZOOM, view.zoom)))
+		let settings: Settings
+		try {
+			settings = parseSettings(location.search)
+		} catch (error) {
+			panel.show(view.seed.toString(), DEFAULT_SETTINGS)
+			showInvalid((error as Error).message)
+			return
+		}
+		panel.show(view.seed.toString(), settings)
+		show(view.seed.toString(), settings)
+	}
+
+	map.on('moveend', () => {
+		if (shown) history.replaceState(null, '', locationOf(shown))
+	})
+	window.addEventListener('popstate', showLocation)
+	showLocation()
 }
 
-function inspectClickedBlocks(map: L.Map, pool: SearchPool, seed: string, searchOf: (region: { x: number, z: number }) => RegionSearch | undefined) {
+// Each worker takes the worldgen data as its first message, so the page downloads it once.
+function startWorker(worker: Worker, worldgenJson: string) {
+	worker.postMessage(worldgenJson)
+	return worker
+}
+
+function inspectClickedBlocks(map: L.Map, pool: SearchPool, current: () => Shown | undefined, searchOf: (region: { x: number, z: number }) => RegionSearch | undefined) {
 	const marker = L.circleMarker([0, 0], { radius: 5, color: '#ff00ff', weight: 2, fill: false, interactive: false })
 	let latestClick = 0
 	map.on('click', (event: L.LeafletMouseEvent) => {
+		const shown = current()
+		if (!shown) return
+		const { world, search, data } = shown.search
 		const x = Math.floor(event.latlng.lng)
 		const z = Math.floor(-event.latlng.lat)
 		const click = ++latestClick
 		marker.setLatLng(toLatLng(x + 0.5, z + 0.5)).addTo(map)
 		inspectorElement.hidden = false
 		inspectorElement.replaceChildren(`Surveying block (${x}, ${z}) at its ground height…`)
-		pool.run({ kind: 'survey', seed, x, z }, { urgent: true }).promise.then(result => {
+		pool.run({ kind: 'survey', world, search, x, z }, { urgent: true }).promise.then(result => {
 			if (!('survey' in result)) throw new Error(`Expected a Survey of block (${x}, ${z})`)
-			if (click === latestClick) inspectorElement.replaceChildren(...inspectorDetails(result.survey, constraintsAndScores, searchOf(regionAt(regionGrid, x, z))))
+			if (click === latestClick && current() === shown) inspectorElement.replaceChildren(...inspectorDetails(result.survey, data, searchOf(regionAt(search.regionGrid, x, z))))
 		}).catch((error: unknown) => {
 			if (click === latestClick) inspectorElement.replaceChildren(`Could not Survey block (${x}, ${z}): ${error}`)
 		})
 	})
+	return {
+		clear() {
+			latestClick++
+			marker.remove()
+			inspectorElement.hidden = true
+		},
+	}
 }

@@ -14,6 +14,10 @@ describe('parseConstraintsAndScores', () => {
 		expect(data.constraints.map(c => c.id)).toEqual(['0x:a', '_x:a', 'b:a', 'minecraft:a', 'a:b'])
 	})
 
+	test.each(['', ':a', 'x:'])('rejects the ID "%s"', id => {
+		expect(() => parseConstraintsAndScores({ [id]: deep }, {}, registry)).toThrow(`Invalid resource location ${id}`)
+	})
+
 	test('leaves out disabled entries', () => {
 		const data = parseConstraintsAndScores({ 'x:a': { ...deep, enabled: false }, 'x:b': { type: 'surface_biome', in: '#is_ocean' } }, {}, registry)
 		expect(data.constraints.map(c => c.id)).toEqual(['x:b'])
@@ -27,6 +31,9 @@ describe('parseConstraintsAndScores', () => {
 		['an unknown type', { 'x:a': { type: 'moon' } }, {}],
 		['a Score without a weight', {}, { 'x:a': { type: 'region_centre' } }],
 		['a Score with from equal to to', {}, { 'x:a': { type: 'ground_height', from: 1, to: 1, weight: 1 } }],
+		['a fractional int, which Gson would truncate', { 'x:a': { type: 'ground_height', min: 1.5 } }, {}],
+		['a non-boolean enabled, which Gson would read with parseBoolean', { 'x:a': { ...deep, enabled: 'false' } }, {}],
+		['a non-string type', { 'x:a': { type: 1 } }, {}],
 	])('fails the whole parse on %s', (_, constraints, scores) => {
 		expect(() => parseConstraintsAndScores({ 'x:valid': deep, ...constraints }, scores, registry)).toThrow(/Invalid (Constraint|Score) x:a/)
 	})

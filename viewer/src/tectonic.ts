@@ -1,19 +1,5 @@
 import { DensityFunction, Identifier, NormalNoise, RandomState, WorldgenRegistries } from './deepslate/index.js'
-
-// Tectonic's config file, as tectonic.json holds it (JSON with // comments).
-export type TectonicConfig = {
-	biomes: Record<string, number>
-	caves: Record<string, number | boolean>
-	continents: Record<string, number | boolean>
-	experimental: Record<string, boolean>
-	global_terrain: Record<string, number | boolean>
-	islands: Record<string, number | boolean>
-	oceans: Record<string, number | boolean>
-}
-
-export function parseTectonicConfig(text: string): TectonicConfig {
-	return JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''))
-}
+import type { TectonicConfig } from './tectonicSettings.js'
 
 type NoiseState = { scale: number, multiplier: number, offset: number, smootherScaling: boolean }
 

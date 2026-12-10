@@ -11,7 +11,9 @@
 		.biome-tiles canvas { image-rendering: pixelated; }
 		.error { padding: 1em; font: 16px sans-serif; color: #b00; }
 		.panel { position: absolute; left: 10px; z-index: 1000; background: rgba(255, 255, 255, 0.92); font: 12px sans-serif; padding: 6px 10px; border-radius: 4px; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4); }
-		#status { bottom: 10px; max-width: 40%; }
+		#left-panels { position: absolute; top: 10px; bottom: 10px; left: 10px; right: 10px; z-index: 1000; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+		#left-panels .panel { position: static; pointer-events: auto; }
+		#status { margin-top: auto; max-width: 40%; }
 		#inspector { top: 80px; width: 340px; max-height: calc(100% - 140px); overflow: auto; }
 		#inspector h3, #inspector h4 { margin: 6px 0 4px; }
 		#inspector p, #inspector ul { margin: 4px 0; }
@@ -20,13 +22,24 @@
 		#inspector .tie { color: #a0158a; }
 		#inspector table, .leaflet-tooltip table { border-collapse: collapse; }
 		#inspector td, #inspector th, .leaflet-tooltip td, .leaflet-tooltip th { padding: 1px 6px 1px 0; text-align: left; }
+		#settings { margin: 0 0 10px 50px; max-width: 360px; min-height: 0; overflow: auto; }
+		#settings summary { cursor: pointer; font-weight: bold; }
+		#settings label { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; }
+		#settings input[type=number], #settings input[type=text] { width: 140px; }
+		#settings textarea { width: 100%; box-sizing: border-box; font: 11px monospace; }
+		#settings h4 { margin: 10px 0 4px; }
+		#settings button { margin: 2px 4px 2px 0; }
+		.settings-errors { color: #b00; white-space: pre-wrap; font: bold 12px sans-serif; margin: 6px 0; }
 		.legend { background: rgba(255, 255, 255, 0.92); padding: 6px 8px; font: 12px sans-serif; border-radius: 4px; }
 		.legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: middle; box-sizing: border-box; }
 	</style>
 </head>
 <body>
 	<div id="map"></div>
-	<div id="status" class="panel"></div>
+	<div id="left-panels">
+		<div id="settings" class="panel"></div>
+		<div id="status" class="panel"></div>
+	</div>
 	<div id="inspector" class="panel" hidden></div>
 	<script type="module" src="/src/main.ts"></script>
 </body>

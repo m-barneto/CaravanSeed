@@ -1,6 +1,6 @@
 import { DensityFunction, FixedBiomeSource, Identifier, NoiseChunkGenerator, NoiseGeneratorSettings, NoiseParameters, WorldgenRegistries } from './deepslate/index.js'
-import type { TectonicConfig } from './tectonic.js'
-import { TectonicRandomState, translateDensityFunction } from './tectonic.js'
+import { getValue, TectonicRandomState, translateDensityFunction } from './tectonic.js'
+import type { TectonicConfig } from './tectonicSettings.js'
 
 // A JSON file of a datapack, at its path in the pack, e.g. data/minecraft/worldgen/noise/ridge.json.
 export type DatapackFile = { path: string, json: unknown }
@@ -52,7 +52,7 @@ export function createWorld(datapacks: DatapackFile[], config: TectonicConfig, s
 			overworld = json
 		}
 	}
-	const settings = NoiseGeneratorSettings.fromJson(overworld)
+	const settings = NoiseGeneratorSettings.fromJson(withHeightLimits(overworld as NoiseSettingsJson, config))
 	const randomState = new TectonicRandomState(settings, seed)
 	const generator = new NoiseChunkGenerator(new FixedBiomeSource(Identifier.create('plains')), settings)
 	const climate = (x: number, y: number, z: number) => {
@@ -69,6 +69,14 @@ export function createWorld(datapacks: DatapackFile[], config: TectonicConfig, s
 			return { biome: biomes[0], biomeTie: biomes.length > 1 }
 		},
 	}
+}
+
+type NoiseSettingsJson = { noise: Record<string, unknown> }
+
+// Like Tectonic's SetHeightLimitsModifier, which also moves the dimension's build limits to match.
+function withHeightLimits(overworld: NoiseSettingsJson, config: TectonicConfig): NoiseSettingsJson {
+	const minY = getValue(config, 'min_y')
+	return { ...overworld, noise: { ...overworld.noise, min_y: minY, height: getValue(config, 'max_y') - minY } }
 }
 
 // Like Java's (long) ((float) v * 10000f).
