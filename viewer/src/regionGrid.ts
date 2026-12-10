@@ -1,22 +1,19 @@
 import { InvalidFields } from './invalidFields.js'
 
-export type RegionGrid = { size: number, margin: number, coarseSpacing: number }
+export type RegionGrid = { size: number, coarseSpacing: number }
 
 // x and z count Regions, not blocks.
 export type Region = { grid: RegionGrid, x: number, z: number }
 
 export function createRegionGrid(grid: RegionGrid): RegionGrid {
-	const { size, margin, coarseSpacing } = grid
+	const { size, coarseSpacing } = grid
 	if (!isPowerOfTwo(size)) {
 		throw invalid('size', `Region size must be a power of two, not ${size}`)
-	}
-	if (!Number.isInteger(margin) || margin < 0 || margin >= size / 2) {
-		throw invalid('margin', `Region Margin must be at least 0 and less than half the Region size, not ${margin}`)
 	}
 	if (!isPowerOfTwo(coarseSpacing) || coarseSpacing > size) {
 		throw invalid('coarseSpacing', `Coarse spacing must be a power of two no more than the Region size, not ${coarseSpacing}`)
 	}
-	return { size, margin, coarseSpacing }
+	return { size, coarseSpacing }
 }
 
 function invalid(field: keyof RegionGrid, message: string) {

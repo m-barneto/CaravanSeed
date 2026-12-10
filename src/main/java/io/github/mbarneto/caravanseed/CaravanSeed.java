@@ -16,12 +16,12 @@ public final class CaravanSeed {
     private static final ModConfigSpec.ConfigValue<Integer> REGION_SIZE = CONFIG
             .comment("Width of a Region in blocks; a power of two. Changing it on an existing world is unsupported.")
             .define("region_size", 512);
-    private static final ModConfigSpec.ConfigValue<Integer> REGION_MARGIN = CONFIG
-            .comment("Width in blocks of the strip along a Region's edge where no Candidate Site may lie; less than half of region_size.")
-            .define("region_margin", 64);
     private static final ModConfigSpec.ConfigValue<Integer> COARSE_SPACING = CONFIG
             .comment("Width in blocks of the coarse cells a Region search takes one Sighting in each of; a power of two, no more than region_size.")
             .define("coarse_spacing", 32);
+    private static final ModConfigSpec.DoubleValue MINIMUM_SITE_SCORE = CONFIG
+            .comment("The Site Score a Region's best Survey needs to be its Candidate Site; a Region with none that high has no Candidate Site.")
+            .defineInRange("minimum_site_score", 0.0, -Double.MAX_VALUE, Double.MAX_VALUE);
 
     private static volatile RegionGrid regionGrid;
 
@@ -29,7 +29,7 @@ public final class CaravanSeed {
         container.registerConfig(ModConfig.Type.SERVER, CONFIG.build());
         // The server config has just loaded; an invalid grid stops the server from starting.
         NeoForge.EVENT_BUS.addListener((ServerAboutToStartEvent event) ->
-                regionGrid = new RegionGrid(REGION_SIZE.get(), REGION_MARGIN.get(), COARSE_SPACING.get()));
+                regionGrid = new RegionGrid(REGION_SIZE.get(), COARSE_SPACING.get()));
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> event.addListener(new ConstraintsAndScores.Loader(
                 event.getRegistryAccess().registryOrThrow(Registries.BIOME), event.getConditionContext())));
         NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent event) -> {
@@ -42,5 +42,9 @@ public final class CaravanSeed {
     /** The RegionGrid read from the per-world server config at world load; {@code /reload} leaves it alone. */
     public static RegionGrid regionGrid() {
         return regionGrid;
+    }
+
+    public static double minimumSiteScore() {
+        return MINIMUM_SITE_SCORE.get();
     }
 }

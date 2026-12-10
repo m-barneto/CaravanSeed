@@ -31,8 +31,7 @@ export function slider(id: string, scale: SliderScale, onCommit: (value: number)
 	}
 }
 
-// A biome set is one #tag or a list of biomes: picking a tag replaces the biomes, and picking a biome replaces a tag.
-export function biomePicker(id: string, registry: BiomeRegistry, onCommit: (json: string | string[]) => void): Control<unknown> {
+export function biomePicker(id: string, registry: BiomeRegistry, onCommit: (json: string[]) => void): Control<unknown> {
 	let picked: string[] = []
 	const chips = element<HTMLSpanElement>('span')
 	const search = element<HTMLInputElement>('input', { type: 'text', id, placeholder: 'Search biomes and #tags' })
@@ -40,10 +39,8 @@ export function biomePicker(id: string, registry: BiomeRegistry, onCommit: (json
 	search.onchange = () => {
 		const choice = search.value.trim()
 		search.value = ''
-		const isTag = choice.startsWith('#')
-		if (isTag ? !Object.hasOwn(registry.tags, choice.substring(1)) : !registry.biomes.includes(choice)) return
-		if (isTag) onCommit(choice)
-		else onCommit([...picked.filter(p => !p.startsWith('#') && p !== choice), choice])
+		if (choice.startsWith('#') ? !Object.hasOwn(registry.tags, choice.substring(1)) : !registry.biomes.includes(choice)) return
+		onCommit([...picked.filter(p => p !== choice), choice])
 	}
 	return {
 		element: element('span', { className: 'biome-picker' }, [chips, search]),

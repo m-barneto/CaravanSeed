@@ -14,7 +14,7 @@ The Scores a Start Site should have so it meets a civilization's needs, ranked, 
 | 6 | `plains` | farmland, herd animals | `surface_biome` (exists) | `#c:is_plains` | the Survey's Sighting, free | 0.5 |
 | 7 | `cave_beneath` (optional) | lush caves good, deep dark bad | `biome_beneath` Score (new) | lush caves +0.25, deep dark −0.25 | the Survey's biomes beneath, free | ±0.25 |
 
-Removed from the Built-in Scores: `forest` (the site itself in a forest; replaced by `near_forest`) and `region_centre`. The Region Margin still keeps Candidate Sites apart.
+Removed from the Built-in Scores: `forest` (the site itself in a forest; replaced by `near_forest`) and `region_centre`. The Built-in `region_edge` Score (0 at the Region edge, 1 from 64 blocks in) replaces the Region Margin in keeping Candidate Sites apart.
 
 Costs use ADR-0006's figures: about 0.015 ms per biome reading and 0.53 ms per ground-height reading. Distance scans stop at the first match, so these are worst cases.
 
@@ -29,7 +29,8 @@ Every rule can be reproduced exactly by the Site Map Viewer.
 
 - **Only cell centres are judged.** Only `plains` (0.5 of 5.5 positive weight) can judge a Sighting, so ranking Sightings to choose where to Survey would rank them almost by plains alone. Decision: the search Surveys each coarse cell's centre when its Sighting passes, with no finer grid and no Estimate. That is at most 144 Surveys per Region with the defaults, and a better spot between centres can go unfound.
 - **Several needs at once.** The Site Score is a sum, so a site with perfect water and no wood can still win. Start additive. If the Site Map shows lopsided sites, add an `all_of` composite Score (the minimum or product of its children).
-- **Water counted twice.** `near_coast` reads oceans only, so a riverside site is not credited twice. An "ocean or river" rule would need a datapack biome tag, since a BiomeSet takes one tag or a list of ids.
+- **Every Region has a site, however poor.** The Minimum Site Score (`minimum_site_score` in the server config, 0 by default) leaves a Region with no Candidate Site when its best passing Survey scores below it. It is a plain number, so it must be retuned whenever the weights change.
+- **Water counted twice.** `near_coast` reads oceans only, so a riverside site is not credited twice. An "ocean or river" rule can list both tags: a BiomeSet takes a list mixing ids and tags.
 
 ## What can't be read (ADR-0001)
 

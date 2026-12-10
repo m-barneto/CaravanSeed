@@ -1,6 +1,5 @@
-import type { ConstraintsAndScores } from './constraintsAndScores.js'
-import type { ScoreTerm } from './constraintsAndScores.js'
-import { constraintVerdicts, ruledOutBy, sumOfTerms } from './constraintsAndScores.js'
+import type { ConstraintVerdict, ScoreTerm } from './constraintsAndScores.js'
+import { sumOfTerms } from './constraintsAndScores.js'
 import type { Region } from './regionGrid.js'
 import type { JudgedSighting, JudgedSurvey, RegionSearch } from './regionSearch.js'
 import { recordsAt } from './regionView.js'
@@ -27,22 +26,21 @@ const BIOME_TIE_TEXT = 'Biome Tie: the game may give another of the tied biomes 
 
 function scoreTable(terms: ScoreTerm[]) {
 	const rows = terms.map(term =>
-		element('tr', [element('td', [term.id]), element('td', [`${rounded(term.value)} × ${rounded(term.weight)}`]), element('td', [`= ${rounded(term.value * term.weight)}`])]))
+		element('tr', [element('td', [term.id, ...(term.note ? [element('br', []), element('small', [term.note])] : [])]), element('td', [`${rounded(term.value)} × ${rounded(term.weight)}`]), element('td', [`= ${rounded(term.value * term.weight)}`])]))
 	const total = element('tr', [element('th', ['Site Score']), element('td', []), element('th', [String(sumOfTerms(terms))])])
 	return element('table', [...rows, total])
 }
 
 export function candidateSiteDetails(search: RegionSearch): HTMLElement {
 	const site = search.candidateSite
-	if (site === null) return element('p', [`Region (${search.region.x}, ${search.region.z}) has no Candidate Site: no Survey passed.`])
+	if (site === null) return element('p', [`Region (${search.region.x}, ${search.region.z}) has no Candidate Site: no Survey passed with the minimum Site Score.`])
 	return element('div', [
 		element('p', [element('b', [`Candidate Site (${site.x}, ${site.y}, ${site.z})`]), ` of Region (${search.region.x}, ${search.region.z})`]),
 		scoreTable(site.terms),
 	])
 }
 
-function sightingRecord(judged: JudgedSighting | undefined) {
-	if (!judged) return 'No Sighting here: this is inside the Region Margin.'
+function sightingRecord(judged: JudgedSighting) {
 	const { sighting } = judged
 	const parts = [`Sighting at (${sighting.x}, ${sighting.z}): ${verdictText(judged.ruledOutBy)}.`]
 	if (sighting.biomeTie) parts.push(` ${BIOME_TIE_TEXT}.`)
@@ -62,23 +60,23 @@ function regionSearchRecords(search: RegionSearch, x: number, z: number) {
 	return [element('p', [sightingRecord(records.sighting)]), element('p', [surveyRecord(records.survey)]), candidateSiteDetails(search)]
 }
 
-export function inspectorDetails(survey: Survey, terms: ScoreTerm[], data: ConstraintsAndScores, search: RegionSearch | undefined): HTMLElement[] {
+export function inspectorDetails(survey: Survey, terms: ScoreTerm[], verdicts: ConstraintVerdict[], search: RegionSearch | undefined): HTMLElement[] {
 	const { sighting } = survey
 	const region: Region = sighting.region
 	const heightAboveSea = sighting.groundHeight - sighting.seaLevel
 	const beneath = survey.beneath.length === 0 ? 'none' : survey.beneath.map(b => `${b.biome} (Y ${b.highestY})`).join(', ')
-	const verdicts = constraintVerdicts(data, survey).map(v => element('li', [`${v.passed ? 'pass' : 'FAIL'} ${v.id}`], v.passed ? 'pass' : 'fail'))
-	const ruledOut = ruledOutBy(data, survey)
+	const verdictItems = verdicts.map(v => element('li', [`${v.passed ? 'pass' : 'FAIL'} ${v.id}`], v.passed ? 'pass' : 'fail'))
+	const ruledOut = verdicts.find(v => !v.passed)?.id ?? null
 	const searchSection = search
 		? regionSearchRecords(search, sighting.x, sighting.z)
-		: [element('p', ['Not computed yet: Region Searches run for Regions on screen when zoomed in.'])]
+		: [element('p', ['Not computed yet: Region Searches run for Regions on screen.'])]
 	return [
 		element('h3', [`Block (${sighting.x}, ${sighting.z}) in Region (${region.x}, ${region.z})`]),
 		element('p', [`Ground Y ${sighting.groundHeight} (${heightAboveSea >= 0 ? '+' : ''}${heightAboveSea} from sea level ${sighting.seaLevel}), surface biome ${sighting.surfaceBiome}.`]),
 		element('p', [`Biomes beneath: ${beneath}.`]),
 		...(survey.biomeTie ? [element('p', [`${BIOME_TIE_TEXT}. It can never be a Candidate Site.`], 'tie')] : []),
 		element('h4', ['Constraints']),
-		element('ul', verdicts),
+		element('ul', verdictItems),
 		element('p', [`This Survey ${verdictText(ruledOut)}.`]),
 		element('h4', ['Scores']),
 		scoreTable(terms),

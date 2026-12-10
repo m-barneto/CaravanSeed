@@ -3,9 +3,8 @@ import 'leaflet/dist/leaflet.css'
 import type { FieldError, InvalidFields } from './invalidFields.js'
 import { LruMap } from './lru.js'
 import { addRegionOverlays, toLatLng } from './regionOverlays.js'
-import type { SearchPool, SearchSettings } from './regionOverlays.js'
+import type { RegionOverlays, SearchPool, SearchSettings } from './regionOverlays.js'
 import { regionAt } from './regionGrid.js'
-import type { RegionSearch } from './regionSearch.js'
 import type { Settings } from './settings.js'
 import { constraintsAndScoresInForce, DEFAULT_SETTINGS, formatSettings, parseSettings, searchKey, validateSettings, worldKey } from './settings.js'
 import { createSettingsPanel } from './settingsPanel.js'
@@ -22,6 +21,7 @@ const CLOSEST_ZOOM = 0
 const FARTHEST_ZOOM = -8
 const TILE_SIZE = 256
 const CACHED_TILES = 256
+const UNCOLOURED = 160
 
 type TilePixels = Exclude<TileResponse, { error: string }>
 
@@ -54,7 +54,7 @@ async function showMap() {
 			canvas.width = canvas.height = TILE_SIZE
 			const world = tileWorld!
 			const key = `${world.key} ${coords.z} ${coords.x} ${coords.y}`
-			const paint = (tile: TilePixels) => canvas.getContext('2d')!.putImageData(new ImageData(map.hasLayer(heightmap) ? shaded(tile) : tile.pixels, TILE_SIZE, TILE_SIZE), 0, 0)
+			const paint = (tile: TilePixels) => canvas.getContext('2d')!.putImageData(new ImageData(painted(tile, map.hasLayer(biomeColours), map.hasLayer(heightmap)), TILE_SIZE, TILE_SIZE), 0, 0)
 			const cached = tiles.get(key)
 			if (cached) {
 				paint(cached)
@@ -80,13 +80,15 @@ async function showMap() {
 	const biomeLayer = new BiomeLayer({ tileSize: TILE_SIZE, className: 'biome-tiles', minZoom: FARTHEST_ZOOM, maxNativeZoom: CLOSEST_TILE_ZOOM, maxZoom: CLOSEST_ZOOM })
 		.on('tileunload', (event: L.TileEvent) => jobs.get(event.tile)?.cancel())
 	const overlays = addRegionOverlays(map, searchPool, text => { statusElement.textContent = text })
+	const biomeColours = L.layerGroup().addTo(map)
+	overlays.layers.addOverlay(biomeColours, 'Biome colours')
 	const heightmap = L.layerGroup()
 	overlays.layers.addOverlay(heightmap, 'Heightmap')
 	map.on('overlayadd overlayremove', event => {
-		if (event.layer === heightmap) biomeLayer.redraw()
+		if (event.layer === biomeColours || event.layer === heightmap) biomeLayer.redraw()
 	})
 	let shown: Shown | undefined
-	const inspector = inspectClickedBlocks(map, searchPool, () => shown, region => overlays.searchOf(region))
+	const inspector = inspectClickedBlocks(map, searchPool, () => shown, overlays)
 	document.getElementById('inspector-close')!.onclick = () => inspector.clear()
 
 	const panel = createSettingsPanel(settingsElement, worldgenData.biomeRegistry, {
@@ -112,7 +114,7 @@ async function showMap() {
 			return false
 		}
 		const world: WorldRequest = { key: worldKey(seed, settings.tectonic), seed: seed.toString(), tectonic: settings.tectonic }
-		const search = { key: searchKey(seed, settings), regionGrid: valid.regionGrid, constraintsAndScores: constraintsAndScoresInForce(settings.constraintsAndScores) }
+		const search = { key: searchKey(seed, settings), regionGrid: valid.regionGrid, minimumSiteScore: settings.minimumSiteScore, constraintsAndScores: constraintsAndScoresInForce(settings.constraintsAndScores) }
 		shown = { seed, settings, search: { key: search.key, world, search, data: valid.constraintsAndScores } }
 		panel.showErrors([])
 		if (tileWorld?.key !== world.key) {
@@ -164,10 +166,14 @@ async function showMap() {
 	showLocation()
 }
 
-function shaded({ pixels, shade }: TilePixels) {
+function painted({ pixels, shade }: TilePixels, coloured: boolean, shaded: boolean) {
+	if (coloured && !shaded) return pixels
 	const result = new Uint8ClampedArray(pixels.length)
 	for (let i = 0; i < shade.length; i++) {
-		for (let channel = 0; channel < 3; channel++) result[i * 4 + channel] = pixels[i * 4 + channel] * shade[i] / 128
+		for (let channel = 0; channel < 3; channel++) {
+			const base = coloured ? pixels[i * 4 + channel] : UNCOLOURED
+			result[i * 4 + channel] = shaded ? base * shade[i] / 128 : base
+		}
 		result[i * 4 + 3] = 255
 	}
 	return result
@@ -179,22 +185,23 @@ function startWorker(worker: Worker, worldgenJson: string) {
 	return worker
 }
 
-function inspectClickedBlocks(map: L.Map, pool: SearchPool, current: () => Shown | undefined, searchOf: (region: { x: number, z: number }) => RegionSearch | undefined) {
+function inspectClickedBlocks(map: L.Map, pool: SearchPool, current: () => Shown | undefined, overlays: Pick<RegionOverlays, 'searchOf' | 'knownCellsAround'>) {
 	const marker = L.circleMarker([0, 0], { radius: 5, color: '#ff00ff', weight: 2, fill: false, interactive: false })
 	let latestClick = 0
 	map.on('click', (event: L.LeafletMouseEvent) => {
 		const shown = current()
 		if (!shown) return
-		const { world, search, data } = shown.search
+		const { world, search } = shown.search
 		const x = Math.floor(event.latlng.lng)
 		const z = Math.floor(-event.latlng.lat)
 		const click = ++latestClick
 		marker.setLatLng(toLatLng(x + 0.5, z + 0.5)).addTo(map)
 		inspectorElement.hidden = false
 		inspectorContent.replaceChildren(`Surveying block (${x}, ${z}) at its ground height…`)
-		pool.run({ kind: 'survey', world, search, x, z }, { urgent: true }).promise.then(result => {
+		const region = regionAt(search.regionGrid, x, z)
+		pool.run({ kind: 'survey', world, search, x, z, cells: overlays.knownCellsAround(region) }, { urgent: true }).promise.then(result => {
 			if (!('survey' in result)) throw new Error(`Expected a Survey of block (${x}, ${z})`)
-			if (click === latestClick && current() === shown) inspectorContent.replaceChildren(...inspectorDetails(result.survey, result.terms, data, searchOf(regionAt(search.regionGrid, x, z))))
+			if (click === latestClick && current() === shown) inspectorContent.replaceChildren(...inspectorDetails(result.survey, result.terms, result.verdicts, overlays.searchOf(region)))
 		}).catch((error: unknown) => {
 			if (click === latestClick) inspectorContent.replaceChildren(`Could not Survey block (${x}, ${z}): ${error}`)
 		})

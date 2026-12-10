@@ -48,18 +48,18 @@ public sealed interface Score {
     }
 
     /**
-     * 1 at the centre of the Sighting's Region, falling linearly with straight-line distance to 0 at the inner
-     * edge of the Region Margin, and 0 beyond.
+     * 0 on the edge of the Sighting's Region, rising linearly with distance to its nearest edge to 1 at
+     * {@code maxDistance}, and 1 beyond.
      */
-    record RegionCentre(double weight) implements JudgesSighting {
+    record RegionEdge(int maxDistance, double weight) implements JudgesSighting {
         @Override
         public double value(Sighting sighting) {
             Region region = sighting.region();
-            int half = region.grid().size() / 2;
-            double dx = sighting.x() - (region.minBlockX() + half);
-            double dz = sighting.z() - (region.minBlockZ() + half);
-            double distance = Math.sqrt(dx * dx + dz * dz);
-            return Mth.clamp(1 - distance / (half - region.grid().margin()), 0, 1);
+            int size = region.grid().size();
+            int dx = sighting.x() - region.minBlockX();
+            int dz = sighting.z() - region.minBlockZ();
+            int distance = Math.min(Math.min(dx, size - dx), Math.min(dz, size - dz));
+            return Math.min(distance / (double) maxDistance, 1);
         }
     }
 
@@ -120,9 +120,22 @@ public sealed interface Score {
         }
     }
 
+    /**
+     * 1 when the surface biome at the centre of the location's own coarse cell is in the set, falling linearly
+     * with straight-line distance, in cells, to the nearest such cell to 0 at {@code maxCells}, and 0 beyond.
+     * A cell centre with a Biome Tie never counts.
+     */
+    record NearBiome(BiomeSet biomes, int maxCells, double weight) implements Score {
+        @Override
+        public double value(Survey survey, Surroundings surroundings) {
+            return 1 - surroundings.cellsToNearest(biomes, maxCells, survey.sighting()).orElse(maxCells) / maxCells;
+        }
+    }
+
     static Score parse(JsonObject json, Function<JsonElement, BiomeSet> biomes) {
         String type = GsonHelper.getAsString(json, "type");
         double weight = GsonHelper.getAsDouble(json, "weight");
+        GsonHelper.getAsString(json, "note", "");
         return switch (type) {
             case "surface_biome" -> new SurfaceBiome(biomes.apply(GsonHelper.getNonNull(json, "biomes")), weight);
             case "ground_height" -> {
@@ -133,10 +146,12 @@ public sealed interface Score {
                 }
                 yield new GroundHeight(from, to, weight);
             }
-            case "region_centre" -> new RegionCentre(weight);
+            case "region_edge" -> new RegionEdge(positive(json, "max_distance"), weight);
             case "water_distance" -> new WaterDistance(
                     biomes.apply(GsonHelper.getNonNull(json, "biomes")), positive(json, "max_distance"), weight);
             case "flat_ground" -> new FlatGround(positive(json, "radius"), positive(json, "tolerance"), weight);
+            case "near_biome" -> new NearBiome(
+                    biomes.apply(GsonHelper.getNonNull(json, "biomes")), positive(json, "max_cells"), weight);
             default -> throw new JsonSyntaxException("Unknown Score type " + type);
         };
     }

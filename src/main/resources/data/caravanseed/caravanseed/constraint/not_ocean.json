@@ -1,4 +1,0 @@
-{
-  "type": "surface_biome",
-  "not_in": "#minecraft:is_ocean"
-}

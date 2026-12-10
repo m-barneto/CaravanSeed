@@ -23,7 +23,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ConstraintsAndScoresGameTest {
     private static final int SEA_LEVEL = 63;
-    private static final RegionGrid GRID = new RegionGrid(512, 64, 32);
+    private static final RegionGrid GRID = new RegionGrid(512, 32);
     private static final Surroundings NOWHERE = new Surroundings() {
         @Override
         public int groundHeight(int x, int z) {
@@ -42,9 +42,9 @@ public final class ConstraintsAndScoresGameTest {
                 "not_ocean", "{\"type\": \"surface_biome\", \"not_in\": \"#minecraft:is_ocean\"}",
                 "plains_or_forest", "{\"type\": \"surface_biome\", \"in\": [\"minecraft:plains\", \"minecraft:forest\"]}"), Map.of());
 
-        helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, 70)), "plains passes");
-        helper.assertFalse(data.passes(survey(helper, Biomes.DEEP_OCEAN, 70)), "an ocean fails not_in");
-        helper.assertFalse(data.passes(survey(helper, Biomes.DESERT, 70)), "a desert fails in");
+        helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, 70), NOWHERE), "plains passes");
+        helper.assertFalse(data.passes(survey(helper, Biomes.DEEP_OCEAN, 70), NOWHERE), "an ocean fails not_in");
+        helper.assertFalse(data.passes(survey(helper, Biomes.DESERT, 70), NOWHERE), "a desert fails in");
         helper.assertTrue(data.constraints().stream().allMatch(c -> c instanceof Constraint.JudgesSighting), "surface_biome judges a Sighting");
         helper.succeed();
     }
@@ -59,13 +59,13 @@ public final class ConstraintsAndScoresGameTest {
         Survey.Beneath deepDark50Down = new Survey.Beneath(biome(helper, Biomes.DEEP_DARK), 20);
         Survey.Beneath lushCaves10Down = new Survey.Beneath(biome(helper, Biomes.LUSH_CAVES), 60);
 
-        helper.assertFalse(noDeepDark.passes(survey(helper, Biomes.PLAINS, 70, deepDark30Down)), "deep dark 30 down fails");
-        helper.assertTrue(noDeepDark.passes(survey(helper, Biomes.PLAINS, 70, deepDark50Down)), "deep dark 50 down is out of range");
-        helper.assertTrue(noDeepDark.passes(survey(helper, Biomes.PLAINS, 70)), "nothing beneath passes not_in");
-        helper.assertFalse(lushCaves.passes(survey(helper, Biomes.PLAINS, 70, lushCaves10Down)), "lush caves 10 down is out of range");
-        helper.assertFalse(lushCaves.passes(survey(helper, Biomes.PLAINS, 70, lushCaves10Down, deepDark50Down)),
+        helper.assertFalse(noDeepDark.passes(survey(helper, Biomes.PLAINS, 70, deepDark30Down), NOWHERE), "deep dark 30 down fails");
+        helper.assertTrue(noDeepDark.passes(survey(helper, Biomes.PLAINS, 70, deepDark50Down), NOWHERE), "deep dark 50 down is out of range");
+        helper.assertTrue(noDeepDark.passes(survey(helper, Biomes.PLAINS, 70), NOWHERE), "nothing beneath passes not_in");
+        helper.assertFalse(lushCaves.passes(survey(helper, Biomes.PLAINS, 70, lushCaves10Down), NOWHERE), "lush caves 10 down is out of range");
+        helper.assertFalse(lushCaves.passes(survey(helper, Biomes.PLAINS, 70, lushCaves10Down, deepDark50Down), NOWHERE),
                 "only lush caves count for in");
-        helper.assertTrue(lushCaves.passes(survey(helper, Biomes.PLAINS, 70, new Survey.Beneath(biome(helper, Biomes.LUSH_CAVES), 30))),
+        helper.assertTrue(lushCaves.passes(survey(helper, Biomes.PLAINS, 70, new Survey.Beneath(biome(helper, Biomes.LUSH_CAVES), 30)), NOWHERE),
                 "lush caves 40 down passes");
         helper.assertFalse(noDeepDark.constraints().getFirst() instanceof Constraint.JudgesSighting, "biome_beneath needs a full Survey");
         helper.succeed();
@@ -76,10 +76,10 @@ public final class ConstraintsAndScoresGameTest {
         ConstraintsAndScores data = parse(helper, Map.of("lowland",
                 "{\"type\": \"ground_height\", \"min\": 1, \"max\": 20}"), Map.of());
 
-        helper.assertFalse(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL)), "ground at sea level fails min 1");
-        helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 1)), "min is inclusive");
-        helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 20)), "max is inclusive");
-        helper.assertFalse(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 21)), "above max fails");
+        helper.assertFalse(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL), NOWHERE), "ground at sea level fails min 1");
+        helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 1), NOWHERE), "min is inclusive");
+        helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 20), NOWHERE), "max is inclusive");
+        helper.assertFalse(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 21), NOWHERE), "above max fails");
         helper.assertTrue(data.constraints().getFirst() instanceof Constraint.JudgesSighting, "ground_height judges a Sighting");
         helper.succeed();
     }
@@ -99,6 +99,17 @@ public final class ConstraintsAndScoresGameTest {
     }
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
+    public static void biomeListMayMixTagsAndBiomes(GameTestHelper helper) {
+        ConstraintsAndScores data = parse(helper, Map.of(), Map.of("forests",
+                "{\"type\": \"surface_biome\", \"biomes\": [\"#minecraft:is_forest\", \"minecraft:cherry_grove\"], \"weight\": 1}"));
+
+        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.FOREST, 70), NOWHERE), 1.0, "a biome in the tag");
+        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.CHERRY_GROVE, 70), NOWHERE), 1.0, "a listed biome");
+        helper.assertValueEqual(data.siteScore(survey(helper, Biomes.DESERT, 70), NOWHERE), 0.0, "neither");
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
     public static void groundHeightScoreRisesLinearlyFromFromToTo(GameTestHelper helper) {
         ConstraintsAndScores higher = parse(helper, Map.of(), Map.of("higher",
                 "{\"type\": \"ground_height\", \"from\": 0, \"to\": 40, \"weight\": 1}"));
@@ -114,15 +125,16 @@ public final class ConstraintsAndScoresGameTest {
     }
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void regionCentreScoreFallsFromTheCentreToTheMarginsInnerEdge(GameTestHelper helper) {
-        ConstraintsAndScores data = parse(helper, Map.of(), Map.of("centre", "{\"type\": \"region_centre\", \"weight\": 1}"));
+    public static void regionEdgeScoreRisesFromTheNearestEdgeToMaxDistance(GameTestHelper helper) {
+        ConstraintsAndScores data = parse(helper, Map.of(), Map.of("edge", "{\"type\": \"region_edge\", \"max_distance\": 64, \"weight\": 1}"));
 
-        helper.assertValueEqual(data.siteScore(survey(helper, 256, 256), NOWHERE), 1.0, "centre");
-        helper.assertValueEqual(data.siteScore(survey(helper, 256 + 96, 256), NOWHERE), 0.5, "halfway to the margin");
-        helper.assertValueEqual(data.siteScore(survey(helper, 256 - 192, 256), NOWHERE), 0.0, "margin's inner edge");
-        helper.assertValueEqual(data.siteScore(survey(helper, 64, 64), NOWHERE), 0.0, "corner beyond the inner edge");
-        helper.assertValueEqual(data.siteScore(survey(helper, -256, -256 + 96), NOWHERE), 0.5, "halfway in a negative Region");
-        helper.assertTrue(data.scores().getFirst() instanceof Score.JudgesSighting, "region_centre judges a Sighting");
+        helper.assertValueEqual(data.siteScore(survey(helper, 0, 256), NOWHERE), 0.0, "on the lowest edge");
+        helper.assertValueEqual(data.siteScore(survey(helper, 32, 256), NOWHERE), 0.5, "halfway to max_distance");
+        helper.assertValueEqual(data.siteScore(survey(helper, 480, 256), NOWHERE), 0.5, "halfway from the highest edge");
+        helper.assertValueEqual(data.siteScore(survey(helper, 256, 16), NOWHERE), 0.25, "the nearest edge counts");
+        helper.assertValueEqual(data.siteScore(survey(helper, 256, 256), NOWHERE), 1.0, "beyond max_distance");
+        helper.assertValueEqual(data.siteScore(survey(helper, -256, -480), NOWHERE), 0.5, "halfway in a negative Region");
+        helper.assertTrue(data.scores().getFirst() instanceof Score.JudgesSighting, "region_edge judges a Sighting");
         helper.succeed();
     }
 
@@ -143,6 +155,52 @@ public final class ConstraintsAndScoresGameTest {
         helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 0, (x, y, z) -> x == 0 && z == 0 ? tiedRiver
                 : x == 64 && z == 0 ? river : plains)), 0.5, "a river with a Biome Tie never counts");
         helper.assertFalse(data.scores().getFirst() instanceof Score.JudgesSighting, "water_distance needs a full Survey");
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
+    public static void nearBiomeScoreFallsWithCellDistanceToTheNearestCellCentreInTheSet(GameTestHelper helper) {
+        ConstraintsAndScores data = parse(helper, Map.of(), Map.of("near_forest",
+                "{\"type\": \"near_biome\", \"note\": \"Wood\", \"biomes\": \"#minecraft:is_forest\", \"max_cells\": 4, \"weight\": 1}"));
+        Surroundings.BiomeReading forest = new Surroundings.BiomeReading(biome(helper, Biomes.FOREST), false);
+        Surroundings.BiomeReading tiedForest = new Surroundings.BiomeReading(biome(helper, Biomes.FOREST), true);
+        Surroundings.BiomeReading plains = new Surroundings.BiomeReading(biome(helper, Biomes.PLAINS), false);
+        Survey survey = survey(helper, Biomes.PLAINS, 70);
+
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 70, (x, y, z) -> y == 70 && x == 16 && z == 16 ? forest : plains)),
+                1.0, "forest at the centre of the site's own cell");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 70, (x, y, z) -> x == 80 && z == 16 ? forest : plains)),
+                0.5, "forest 2 cells away");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 70, (x, y, z) -> x == 144 && z == 16 ? forest : plains)),
+                0.0, "forest at max_cells");
+        helper.assertValueEqual(data.siteScore(survey, surroundings((x, z) -> 70, (x, y, z) -> x == 16 && z == 16 ? tiedForest
+                : x == 16 && z == -16 ? forest : plains)), 0.75, "a cell centre with a Biome Tie never counts");
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
+    public static void nearBiomeConstraintJudgesCellCentresWithinMaxCells(GameTestHelper helper) {
+        ConstraintsAndScores nearForest = parse(helper, Map.of("near_forest",
+                "{\"type\": \"near_biome\", \"in\": \"#minecraft:is_forest\", \"max_cells\": 2}"), Map.of());
+        ConstraintsAndScores awayFromOcean = parse(helper, Map.of("away_from_ocean",
+                "{\"type\": \"near_biome\", \"not_in\": \"#minecraft:is_ocean\", \"max_cells\": 2}"), Map.of());
+        Surroundings.BiomeReading forest = new Surroundings.BiomeReading(biome(helper, Biomes.FOREST), false);
+        Surroundings.BiomeReading tiedForest = new Surroundings.BiomeReading(biome(helper, Biomes.FOREST), true);
+        Surroundings.BiomeReading ocean = new Surroundings.BiomeReading(biome(helper, Biomes.OCEAN), false);
+        Surroundings.BiomeReading plains = new Surroundings.BiomeReading(biome(helper, Biomes.PLAINS), false);
+        Sighting sighting = survey(helper, Biomes.PLAINS, 70).sighting();
+
+        helper.assertTrue(nearForest.passes(sighting, surroundings((x, z) -> 70, (x, y, z) -> x == 80 && z == 16 ? forest : plains)),
+                "forest 2 cells away passes in");
+        helper.assertFalse(nearForest.passes(sighting, surroundings((x, z) -> 70, (x, y, z) -> x == 112 && z == 16 ? forest : plains)),
+                "forest 3 cells away fails in");
+        helper.assertFalse(nearForest.passes(sighting, surroundings((x, z) -> 70, (x, y, z) -> x == 16 && z == 16 ? tiedForest : plains)),
+                "a cell centre with a Biome Tie never counts");
+        helper.assertFalse(awayFromOcean.passes(sighting, surroundings((x, z) -> 70, (x, y, z) -> x == -16 && z == -16 ? ocean : plains)),
+                "ocean 1 cell away diagonally fails not_in");
+        helper.assertTrue(awayFromOcean.passes(sighting, surroundings((x, z) -> 70, (x, y, z) -> x == 80 && z == 80 ? ocean : plains)),
+                "ocean diagonally 2 cells away is beyond max_cells");
+        helper.assertTrue(nearForest.constraints().getFirst() instanceof Constraint.JudgesSighting, "near_biome can judge a Sighting");
         helper.succeed();
     }
 
@@ -171,9 +229,9 @@ public final class ConstraintsAndScoresGameTest {
                 Map.of());
         Sighting plains = survey(helper, Biomes.PLAINS, SEA_LEVEL + 10).sighting();
 
-        helper.assertTrue(data.passes(plains), "plains passes, the biome_beneath Constraint waiting for a Survey");
-        helper.assertFalse(data.passes(new Survey(plains, List.of(), false)), "the Survey of the same location fails biome_beneath");
-        helper.assertFalse(data.passes(survey(helper, Biomes.DEEP_OCEAN, SEA_LEVEL + 10).sighting()), "an ocean fails");
+        helper.assertTrue(data.passes(plains, NOWHERE), "plains passes, the biome_beneath Constraint waiting for a Survey");
+        helper.assertFalse(data.passes(new Survey(plains, List.of(), false), NOWHERE), "the Survey of the same location fails biome_beneath");
+        helper.assertFalse(data.passes(survey(helper, Biomes.DEEP_OCEAN, SEA_LEVEL + 10).sighting(), NOWHERE), "an ocean fails");
         helper.succeed();
     }
 
@@ -194,6 +252,7 @@ public final class ConstraintsAndScoresGameTest {
                 "unknown_biome", "{\"type\": \"surface_biome\", \"in\": \"minecraft:candy_land\"}",
                 "unknown_tag", "{\"type\": \"surface_biome\", \"in\": \"#minecraft:is_candy\"}",
                 "both_in_and_not_in", "{\"type\": \"surface_biome\", \"in\": \"minecraft:plains\", \"not_in\": \"minecraft:forest\"}",
+                "no_cells", "{\"type\": \"near_biome\", \"in\": \"#minecraft:is_forest\", \"max_cells\": 0}",
                 "not_an_object", "[]");
         Map<String, String> invalidScores = Map.of(
                 "no_reach", "{\"type\": \"water_distance\", \"biomes\": \"#minecraft:is_river\", \"max_distance\": 0, \"weight\": 1}",
@@ -224,14 +283,11 @@ public final class ConstraintsAndScoresGameTest {
     }
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void builtInDefaultsAreInForce(GameTestHelper helper) {
+    public static void builtInsLoad(GameTestHelper helper) {
         ConstraintsAndScores data = ConstraintsAndScores.inForce();
 
-        helper.assertTrue(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL + 1)), "plains above sea level passes");
-        helper.assertFalse(data.passes(survey(helper, Biomes.WARM_OCEAN, SEA_LEVEL + 1)), "an ocean fails");
-        helper.assertFalse(data.passes(survey(helper, Biomes.FROZEN_RIVER, SEA_LEVEL + 1)), "a river fails");
-        helper.assertFalse(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL)), "ground at sea level fails");
-        helper.assertValueEqual(data.scores().size(), 5, "Scores");
+        helper.assertFalse(data.constraints().isEmpty(), "Constraints");
+        helper.assertFalse(data.scores().isEmpty(), "Scores");
         helper.succeed();
     }
 

@@ -41,13 +41,13 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
         inForce = loaded;
     }
 
-    public boolean passes(Survey survey) {
-        return ruledOutBy(survey).isEmpty();
+    public boolean passes(Survey survey, Surroundings surroundings) {
+        return ruledOutBy(survey, surroundings).isEmpty();
     }
 
     /** The first Constraint, in order, that {@code survey} fails. */
-    public Optional<Constraint> ruledOutBy(Survey survey) {
-        return constraints.stream().filter(c -> !c.test(survey)).findFirst();
+    public Optional<Constraint> ruledOutBy(Survey survey, Surroundings surroundings) {
+        return constraints.stream().filter(c -> !c.test(survey, surroundings)).findFirst();
     }
 
     public double siteScore(Survey survey, Surroundings surroundings) {
@@ -59,13 +59,13 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
     }
 
     /** Whether {@code sighting} passes every Constraint that can judge a Sighting. */
-    public boolean passes(Sighting sighting) {
-        return ruledOutBy(sighting).isEmpty();
+    public boolean passes(Sighting sighting, Surroundings surroundings) {
+        return ruledOutBy(sighting, surroundings).isEmpty();
     }
 
     /** The first Constraint, in order, that can judge a Sighting and that {@code sighting} fails. */
-    public Optional<Constraint> ruledOutBy(Sighting sighting) {
-        return constraints.stream().filter(c -> c instanceof Constraint.JudgesSighting j && !j.test(sighting)).findFirst();
+    public Optional<Constraint> ruledOutBy(Sighting sighting, Surroundings surroundings) {
+        return constraints.stream().filter(c -> c instanceof Constraint.JudgesSighting j && !j.test(sighting, surroundings)).findFirst();
     }
 
     /** Fails on any invalid entry; an entry with {@code "enabled": false} is left out. Entries keep the maps' order. */

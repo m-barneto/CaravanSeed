@@ -15,15 +15,12 @@ _Avoid_: Spawnpoint generator, seed finder
 **Region**:
 A fixed square cell of the world grid; each Region holds at most one Candidate Site.
 
-**Region Margin**:
-The strip along a Region's edge, of configurable width, where no Candidate Site may lie, so Candidate Sites in neighbouring Regions are kept apart.
-
 **Coarse Spacing**:
 The width, in blocks, of the square cells a Region's search takes one Sighting in, at each cell's centre, followed by a full Survey there if the Sighting passes; set per world.
 _Avoid_: Coarse step, sample spacing
 
 **Candidate Site**:
-The location with the highest Site Score found in a Region, outside its Region Margin, that passes every Constraint and has no Biome Tie, determined by the world seed, the Region, and the Constraints and Scores in force. Only cell centres are judged, so a better location can exist between them and go unfound.
+The location with the highest Site Score found in a Region that passes every Constraint, has no Biome Tie and reaches the Minimum Site Score, determined by the world seed, the Region, and the Constraints and Scores in force. Only cell centres are judged, so a better location can exist between them and go unfound.
 _Avoid_: Potential spawn, seed point
 
 **Claimed**:
@@ -66,6 +63,10 @@ _Avoid_: Neighbourhood, area
 **Site Score**:
 The weighted sum of every Score at a location, used to rank locations that pass every Constraint.
 _Avoid_: Total score, fitness
+
+**Minimum Site Score**:
+The Site Score a Region's best location must reach to be its Candidate Site; a Region with none that high has no Candidate Site. Set per world, so it must be changed with the Scores' weights.
+_Avoid_: Site filter, score threshold
 
 **Built-in Constraints and Scores**:
 The Constraints and Scores the mod ships with, in force in every world unless a Datapack replaces or turns them off.

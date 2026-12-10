@@ -15,19 +15,21 @@ export type ConstraintsAndScoresJson = { constraints: Record<string, unknown>, s
 
 export type LayeredConstraintsAndScores = { base: ConstraintsAndScoresBase, packs: ConstraintsAndScoresJson }
 
-export type Settings = { tectonic: TectonicConfig, regionGrid: RegionGrid, constraintsAndScores: LayeredConstraintsAndScores }
+export type Settings = { tectonic: TectonicConfig, regionGrid: RegionGrid, minimumSiteScore: number, constraintsAndScores: LayeredConstraintsAndScores }
 
-export const DEFAULT_REGION_GRID: RegionGrid = { size: 512, margin: 64, coarseSpacing: 32 }
+export const DEFAULT_REGION_GRID: RegionGrid = { size: 512, coarseSpacing: 32 }
 
-export const DEFAULT_SETTINGS: Settings = { tectonic: DEFAULT_TECTONIC_CONFIG, regionGrid: DEFAULT_REGION_GRID, constraintsAndScores: { base: 'mod', packs: { constraints: {}, scores: {} } } }
+export const DEFAULT_SETTINGS: Settings = { tectonic: DEFAULT_TECTONIC_CONFIG, regionGrid: DEFAULT_REGION_GRID, minimumSiteScore: 0, constraintsAndScores: { base: 'mod', packs: { constraints: {}, scores: {} } } }
 
 // The names caravanseed-server.toml gives the RegionGrid's values.
-export const REGION_GRID_KEYS = { size: 'region_size', margin: 'region_margin', coarseSpacing: 'coarse_spacing' } as const
+export const REGION_GRID_KEYS = { size: 'region_size', coarseSpacing: 'coarse_spacing' } as const
+export const MINIMUM_SITE_SCORE_KEY = 'minimum_site_score'
 
 const VIEW_PARAMS = ['seed', 'x', 'z', 'zoom']
 const BASE_PARAM = 'cs_base'
 const PACKS_PARAM = 'cs_packs'
 const BEFORE_LAYERS_PARAM = 'cs'
+export const NUMBER = /^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i
 const BASES = Object.keys(CONSTRAINTS_AND_SCORES_BASES) as ConstraintsAndScoresBase[]
 
 // JSON with object keys sorted, so equal settings give equal text.
@@ -42,7 +44,7 @@ export function worldKey(seed: bigint, tectonic: TectonicConfig) {
 }
 
 export function searchKey(seed: bigint, settings: Settings) {
-	return canonicalJson({ seed: seed.toString(), settings })
+	return canonicalJson({ seed: seed.toString(), settings: { ...settings, constraintsAndScores: constraintsAndScoresInForce(settings.constraintsAndScores) } })
 }
 
 // "enabled": false entries stay in, for the parser to leave out.
@@ -78,6 +80,7 @@ export function validateSettings(settings: Settings, registry: BiomeRegistry): V
 	}
 	attempt(() => validateTectonicConfig(settings.tectonic))
 	const regionGrid = attempt(() => createRegionGrid(settings.regionGrid))
+	if (!Number.isFinite(settings.minimumSiteScore)) errors.push({ field: 'minimumSiteScore', message: 'The minimum Site Score must be a number' })
 	const { constraints, scores } = constraintsAndScoresInForce(settings.constraintsAndScores)
 	const constraintsAndScores = attempt(() => parseConstraintsAndScores(constraints, scores, registry))
 	if (errors.length > 0) throw new InvalidFields(errors)
@@ -94,6 +97,7 @@ export function formatSettings(settings: Settings): string {
 	for (const [field, key] of Object.entries(REGION_GRID_KEYS) as [keyof RegionGrid, string][]) {
 		if (settings.regionGrid[field] !== DEFAULT_REGION_GRID[field]) params.set(key, String(settings.regionGrid[field]))
 	}
+	if (settings.minimumSiteScore !== DEFAULT_SETTINGS.minimumSiteScore) params.set(MINIMUM_SITE_SCORE_KEY, String(settings.minimumSiteScore))
 	if (canonicalJson(settings.constraintsAndScores.packs) !== canonicalJson(DEFAULT_SETTINGS.constraintsAndScores.packs)) {
 		params.set(PACKS_PARAM, compress(canonicalJson(settings.constraintsAndScores.packs)))
 	}
@@ -105,6 +109,7 @@ export function formatSettings(settings: Settings): string {
 export function parseSettings(search: string): Settings {
 	let tectonic = DEFAULT_TECTONIC_CONFIG
 	const regionGrid = { ...DEFAULT_REGION_GRID }
+	let minimumSiteScore = DEFAULT_SETTINGS.minimumSiteScore
 	const params = new URLSearchParams(search)
 	const predatesLayers = params.has('seed') && !params.has(BASE_PARAM)
 	let constraintsAndScores: LayeredConstraintsAndScores = predatesLayers ? { ...DEFAULT_SETTINGS.constraintsAndScores, base: 'fixtures' } : DEFAULT_SETTINGS.constraintsAndScores
@@ -116,6 +121,9 @@ export function parseSettings(search: string): Settings {
 		} else if (gridField !== undefined) {
 			if (!/^-?\d+$/.test(text)) throw new Error(`${key} must be a whole number, not "${text}"`)
 			regionGrid[gridField] = Number(text)
+		} else if (key === MINIMUM_SITE_SCORE_KEY) {
+			if (!NUMBER.test(text)) throw new Error(`${key} must be a number, not "${text}"`)
+			minimumSiteScore = Number(text)
 		} else if (key === BASE_PARAM) {
 			if (!BASES.includes(text as ConstraintsAndScoresBase)) throw new Error(`${BASE_PARAM} must be one of ${BASES.join(', ')}, not "${text}"`)
 			constraintsAndScores = { ...constraintsAndScores, base: text as ConstraintsAndScoresBase }
@@ -129,7 +137,7 @@ export function parseSettings(search: string): Settings {
 			throw new Error(`Unknown URL parameter ${key}`)
 		}
 	}
-	return { tectonic, regionGrid, constraintsAndScores }
+	return { tectonic, regionGrid, minimumSiteScore, constraintsAndScores }
 }
 
 // The old cs parameter replaced the whole fixture set, so turn off every fixture entry it leaves out.
@@ -147,7 +155,7 @@ function parseTectonicValue(setting: string, text: string) {
 		if (text !== 'true' && text !== 'false') throw new Error(`Tectonic setting ${setting} must be true or false, not "${text}"`)
 		return text === 'true'
 	}
-	if (!/^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(text)) throw new Error(`Tectonic setting ${setting} must be a number, not "${text}"`)
+	if (!NUMBER.test(text)) throw new Error(`Tectonic setting ${setting} must be a number, not "${text}"`)
 	return Number(text)
 }
 

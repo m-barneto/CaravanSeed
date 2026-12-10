@@ -1,13 +1,14 @@
+import { CONSTRAINTS_AND_SCORES_BASES } from './builtInConstraintsAndScores.js'
 import type { BiomeRegistry } from './constraintsAndScores.js'
 import { constraintsAndScoresEditor } from './constraintsAndScoresEditor.js'
 import type { SliderScale } from './controls.js'
 import { element, slider } from './controls.js'
 import type { FieldError } from './invalidFields.js'
 import type { RegionGrid } from './regionGrid.js'
-import type { Settings } from './settings.js'
-import { REGION_GRID_KEYS } from './settings.js'
+import type { ConstraintsAndScoresJson, Settings } from './settings.js'
+import { MINIMUM_SITE_SCORE_KEY, REGION_GRID_KEYS } from './settings.js'
 import type { TextFile } from './settingsFiles.js'
-import { datapackOverModBuiltIns, exportDatapack, exportServerConfig, exportTectonicJson, importDatapacks, importServerConfig, importTectonicJson, zipFiles } from './settingsFiles.js'
+import { builtInChanges, datapackOverModBuiltIns, exportDatapack, exportServerConfig, exportTectonicJson, importDatapacks, importServerConfig, importTectonicJson, zipFiles } from './settingsFiles.js'
 import { DEFAULT_TECTONIC_CONFIG, EDITABLE_TECTONIC_SETTINGS, TECTONIC_COMMENTS, TECTONIC_SLIDERS, tectonicSetting, withTectonicSetting } from './tectonicSettings.js'
 
 export type SettingsPanelEvents = {
@@ -22,7 +23,6 @@ const OPEN_TECTONIC_SECTIONS = ['global_terrain', 'continents']
 
 const REGION_GRID_CONTROLS: Record<keyof RegionGrid, { label: string, scale: SliderScale }> = {
 	size: { label: 'Region size', scale: { powersOfTwo: [6, 12] } },
-	margin: { label: 'Region Margin', scale: { min: 0, max: 1024, step: 8 } },
 	coarseSpacing: { label: 'Coarse Spacing', scale: { powersOfTwo: [2, 10] } },
 }
 
@@ -103,10 +103,17 @@ export function createSettingsPanel(container: HTMLElement, registry: BiomeRegis
 		return row(label, key, control.element, `regionGrid.${field}`)
 	})
 
+	const minimumSiteScore = slider(`setting-${MINIMUM_SITE_SCORE_KEY}`, { min: 0, max: 5, step: 0.05 }, value => {
+		settings = { ...settings, minimumSiteScore: value }
+		change()
+	})
+	fields.push({ show: () => minimumSiteScore.show(settings.minimumSiteScore) })
+	const minimumSiteScoreRow = row('Minimum Site Score', MINIMUM_SITE_SCORE_KEY, minimumSiteScore.element, 'minimumSiteScore', 'A Region whose best passing Survey scores less than this has no Candidate Site.')
+
 	const editor = constraintsAndScoresEditor(registry, constraintsAndScores => {
 		settings = { ...settings, constraintsAndScores }
 		change()
-	})
+	}, import.meta.env.DEV ? builtIns => attempt(() => saveBuiltIns(builtIns)) : null)
 	fields.push({ show: () => editor.show(settings.constraintsAndScores) })
 
 	const importedPacks = element<HTMLParagraphElement>('p', { hidden: true })
@@ -130,15 +137,30 @@ export function createSettingsPanel(container: HTMLElement, registry: BiomeRegis
 		settings = { ...settings, tectonic: importTectonicJson(await file.text()) }
 	})
 	const serverConfigInput = fileInput({ accept: '.toml' }, async ([file]) => {
-		settings = { ...settings, regionGrid: importServerConfig(await file.text()) }
+		settings = { ...settings, ...importServerConfig(await file.text()) }
 	})
 
 	const exportButton = (textContent: string, onclick: () => void) => element<HTMLButtonElement>('button', { type: 'button', textContent: `Export ${textContent}`, onclick })
 	const exportButtons = [
 		exportButton('tectonic.json', () => download('tectonic.json', exportTectonicJson(settings.tectonic), 'application/json')),
-		exportButton('caravanseed-server.toml', () => download('caravanseed-server.toml', exportServerConfig(settings.regionGrid), 'text/plain')),
+		exportButton('caravanseed-server.toml', () => download('caravanseed-server.toml', exportServerConfig(settings), 'text/plain')),
 		exportButton('Datapack (.zip)', () => download('caravanseed-constraints-and-scores.zip', zipFiles(exportDatapack(datapackOverModBuiltIns(settings.constraintsAndScores))) as Uint8Array<ArrayBuffer>, 'application/zip')),
 	]
+	// Shows the new built-ins before writing them; puts the old ones back if the write fails.
+	async function saveBuiltIns(builtIns: ConstraintsAndScoresJson) {
+		const before = { settings, builtIns: CONSTRAINTS_AND_SCORES_BASES.mod }
+		const { files, deleted } = builtInChanges(builtIns)
+		CONSTRAINTS_AND_SCORES_BASES.mod = builtIns
+		settings = { ...settings, constraintsAndScores: { base: 'mod', packs: { constraints: {}, scores: {} } } }
+		change()
+		const response = await fetch('/__save-built-ins', { method: 'POST', body: JSON.stringify({ files, deleted }) })
+		if (!response.ok) {
+			CONSTRAINTS_AND_SCORES_BASES.mod = before.builtIns
+			settings = before.settings
+			change()
+			throw new Error(`Changing the built-ins failed: ${await response.text()}`)
+		}
+	}
 	const errors = element<HTMLPreElement>('pre', { className: 'settings-errors', hidden: true })
 
 	const tabs = [
@@ -148,9 +170,10 @@ export function createSettingsPanel(container: HTMLElement, registry: BiomeRegis
 			element('p', {}, [exportButtons[0]]),
 		]) },
 		{ title: 'CaravanSeed', panel: element('div', {}, [
-			element('h4', {}, ['Region Grid']),
+			element('h4', {}, ['Server config']),
 			element('p', {}, ['Import caravanseed-server.toml: ', serverConfigInput]),
 			...gridRows,
+			minimumSiteScoreRow,
 			element('p', {}, [exportButtons[1]]),
 			element('h4', {}, ['Constraints and Scores']),
 			element('p', {}, ['Datapacks go on top of the built-in Constraints and Scores, as in game: an entry replaces the built-in one with the same ID, and turning one off writes "enabled": false.']),

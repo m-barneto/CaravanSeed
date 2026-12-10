@@ -42,13 +42,19 @@
 		#settings .tab.has-errors::after { content: ' \25CF'; color: #b00; }
 		#settings .entry { border: 1px solid #ccc; border-radius: 3px; padding: 4px 6px; margin: 4px 0; }
 		#settings .entry.disabled { opacity: 0.6; }
-		#settings .entry-header { display: flex; align-items: center; gap: 6px; }
+		#settings .entry-header { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+		#settings .entry-header::before { content: '▸'; }
+		#settings .entry[open] > .entry-header::before { content: '▾'; }
 		#settings .entry-header small { color: #777; margin-left: auto; }
 		#settings .biome-picker input { width: 160px; }
 		#settings .chip { display: inline-block; background: #e4ecf7; border-radius: 10px; padding: 0 2px 0 8px; margin: 1px 2px; }
 		#settings .chip button { border: none; background: none; cursor: pointer; margin: 0; padding: 0 4px; }
 		.field-error { color: #b00; font-weight: bold; }
 		.settings-errors { color: #b00; white-space: pre-wrap; font: bold 12px sans-serif; margin: 6px 0; }
+		.layer-groups { padding: 6px 10px; font: 12px sans-serif; max-height: 40vh; overflow: auto; }
+		.layer-groups label { display: block; }
+		.layer-groups .row { margin-left: 16px; }
+		.layer-groups button { font-size: 10px; padding: 0 4px; }
 		.legend { background: rgba(255, 255, 255, 0.92); padding: 6px 8px; font: 12px sans-serif; border-radius: 4px; }
 		.legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: middle; box-sizing: border-box; }
 	</style>

@@ -1,9 +1,9 @@
 package io.github.mbarneto.caravanseed;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 
 /**
@@ -24,27 +24,28 @@ public record RegionSearch(Region region, List<JudgedSighting> sightings, List<J
             .thenComparingInt(c -> c.pos().getZ());
 
     /**
-     * Takes a Sighting at the centre of each coarse cell of {@code region} outside its Region Margin, then a
+     * Takes a Sighting at the centre of each coarse cell of {@code region}, then a
      * full Survey at each Sighting that passes every Constraint that can judge it and has no Biome Tie. Keeps
-     * the highest Site Score that passes every Constraint and has no Biome Tie. Ties go to the lowest x, then
-     * the lowest z.
+     * the highest Site Score that passes every Constraint and has no Biome Tie, if it is at least
+     * {@code minimumSiteScore}. Ties go to the lowest x, then the lowest z.
      */
-    public static RegionSearch of(Region region, Surveyor surveyor, ConstraintsAndScores data) {
+    public static RegionSearch of(Region region, Surveyor surveyor, ConstraintsAndScores data, double minimumSiteScore) {
         RegionGrid grid = region.grid();
         int half = grid.coarseSpacing() / 2;
-        List<Sighting> sighted = new ArrayList<>();
-        for (int dx = half; dx < grid.size(); dx += grid.coarseSpacing()) {
-            for (int dz = half; dz < grid.size(); dz += grid.coarseSpacing()) {
-                if (outsideMargin(grid, dx) && outsideMargin(grid, dz)) {
-                    sighted.add(surveyor.sight(region.minBlockX() + dx, region.minBlockZ() + dz));
-                }
-            }
-        }
-        List<JudgedSurvey> surveys = sighted.stream()
-                .filter(s -> data.passes(s) && !s.biomeTie())
-                .map(s -> {
-                    Survey survey = surveyor.survey(s.x(), s.z());
-                    return new JudgedSurvey(survey, data.ruledOutBy(survey), data.siteScore(survey, surveyor));
+        int across = grid.size() / grid.coarseSpacing();
+        List<Sighting> sighted = IntStream.range(0, across * across).parallel()
+                .mapToObj(i -> surveyor.sight(
+                        region.minBlockX() + half + i / across * grid.coarseSpacing(),
+                        region.minBlockZ() + half + i % across * grid.coarseSpacing()))
+                .toList();
+        List<JudgedSighting> sightings = sighted.parallelStream()
+                .map(s -> new JudgedSighting(s, data.ruledOutBy(s, surveyor)))
+                .toList();
+        List<JudgedSurvey> surveys = sightings.parallelStream()
+                .filter(j -> j.ruledOutBy().isEmpty() && !j.sighting().biomeTie())
+                .map(j -> {
+                    Survey survey = surveyor.survey(j.sighting().x(), j.sighting().z());
+                    return new JudgedSurvey(survey, data.ruledOutBy(survey, surveyor), data.siteScore(survey, surveyor));
                 })
                 .toList();
         Optional<CandidateSite> candidateSite = surveys.stream()
@@ -53,15 +54,8 @@ public record RegionSearch(Region region, List<JudgedSighting> sightings, List<J
                     Sighting sighting = f.survey().sighting();
                     return new CandidateSite(region, new BlockPos(sighting.x(), sighting.groundHeight(), sighting.z()), f.siteScore());
                 })
-                .min(BY_SITE_SCORE);
-        List<JudgedSighting> sightings = sighted.stream()
-                .map(s -> new JudgedSighting(s, data.ruledOutBy(s)))
-                .toList();
+                .min(BY_SITE_SCORE)
+                .filter(site -> site.siteScore() >= minimumSiteScore);
         return new RegionSearch(region, sightings, surveys, candidateSite);
-    }
-
-    /** Whether a block {@code offset} from a Region's lowest edge lies outside the Region Margin on that axis. */
-    private static boolean outsideMargin(RegionGrid grid, int offset) {
-        return offset >= grid.margin() && offset < grid.size() - grid.margin();
     }
 }

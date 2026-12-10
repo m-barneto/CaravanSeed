@@ -15,7 +15,7 @@ type Point = { x: number, z: number, ground: number, biome: string, biome_tie: b
 type RecordedBeneath = { biome: string, highest_y: number }
 type RecordedSurvey = Omit<Point, 'climate'> & { beneath: RecordedBeneath[] }
 type RecordedRegionSearch = {
-	grid: { size: number, margin: number, coarse_spacing: number }
+	grid: { size: number, coarse_spacing: number }
 	sightings: Omit<Point, 'climate'>[]
 	surveys: RecordedSurvey[]
 }
@@ -81,8 +81,8 @@ describe('tectonic-default', () => {
 
 		const mismatches: string[] = []
 		for (const search of searches) {
-			const { size, margin, coarse_spacing } = search.grid
-			const surveyor = createSurveyor(world, createRegionGrid({ size, margin, coarseSpacing: coarse_spacing }))
+			const { size, coarse_spacing } = search.grid
+			const surveyor = createSurveyor(world, createRegionGrid({ size, coarseSpacing: coarse_spacing }))
 			for (const recorded of search.sightings) {
 				const sighting = surveyor.sight(recorded.x, recorded.z)
 				const actual = { x: sighting.x, z: sighting.z, ground: sighting.groundHeight, biome: sighting.surfaceBiome, biome_tie: sighting.biomeTie }

@@ -15,7 +15,7 @@ const FIXTURES = join(import.meta.dirname, '../../fixtures')
 
 type RecordedSighting = { x: number, z: number, ground: number, biome: string, biome_tie: boolean }
 type RecordedSurvey = RecordedSighting & { beneath: { biome: string, highest_y: number }[] }
-type RecordedGrid = { size: number, margin: number, coarse_spacing: number }
+type RecordedGrid = { size: number, coarse_spacing: number }
 type RecordedRegionSearch = { grid: RecordedGrid, region: [number, number], sightings: RecordedSighting[], surveys: RecordedSurvey[], candidate_site: unknown }
 type Fixture = { seed: string, sea_level: number, region_searches: RecordedRegionSearch[] }
 
@@ -40,8 +40,8 @@ function worldOf(settings: string, fixture: Fixture): World {
 	return createWorld(datapacks, config, BigInt(fixture.seed), readJson(join(dir, 'overworld_biome_table.json')).entries)
 }
 
-function gridOf({ size, margin, coarse_spacing }: RecordedGrid) {
-	return createRegionGrid({ size, margin, coarseSpacing: coarse_spacing })
+function gridOf({ size, coarse_spacing }: RecordedGrid) {
+	return createRegionGrid({ size, coarseSpacing: coarse_spacing })
 }
 
 // Replays the recorded Sightings and Surveys; Scores read the surroundings from world.
@@ -62,6 +62,7 @@ function replayingSurveyor(recording: RecordedRegionSearch, seaLevel: number, wo
 		},
 		groundHeight: world.ground,
 		biomeAt: world.biomeAt,
+		surfaceBiomeAt: (x, z) => world.biomeAt(x, world.ground(x, z), z),
 	}
 }
 
@@ -97,7 +98,7 @@ describe('tectonic-default', () => {
 		const world = worldOf('tectonic-default', fixture)
 		for (const recording of fixture.region_searches) {
 			const region = { grid: gridOf(recording.grid), x: recording.region[0], z: recording.region[1] }
-			const search = searchRegion(region, replayingSurveyor(recording, fixture.sea_level, world), data)
+			const search = searchRegion(region, replayingSurveyor(recording, fixture.sea_level, world), data, 0)
 			expect(fixtureJson(search, recording.grid)).toEqual(recording)
 		}
 	}, 120_000)
@@ -115,15 +116,42 @@ describe('a corrupted recording', () => {
 	test('fails when a point is missing', () => {
 		const corrupted = structuredClone(recording)
 		corrupted.surveys.pop()
-		expect(() => searchRegion(region, replayingSurveyor(corrupted, fixture.sea_level, world), data)).toThrow(/No recorded Survey/)
+		expect(() => searchRegion(region, replayingSurveyor(corrupted, fixture.sea_level, world), data, 0)).toThrow(/No recorded Survey/)
+	})
+
+	test('has no Candidate Site when its best Site Score is below the minimum', () => {
+		const { site_score } = recording.candidate_site as { site_score: number }
+		const search = (minimum: number) => searchRegion(region, replayingSurveyor(recording, fixture.sea_level, world), data, minimum).candidateSite
+		expect(search(site_score)?.siteScore).toBe(site_score)
+		expect(search(site_score + 0.01)).toBeNull()
 	})
 
 	test('no longer matches when the Candidate Site is an ocean', () => {
 		const corrupted = structuredClone(recording)
 		const site = recording.candidate_site as { x: number, z: number }
 		corrupted.surveys.find(s => s.x === site.x && s.z === site.z)!.biome = 'minecraft:ocean'
-		const search = searchRegion(region, replayingSurveyor(corrupted, fixture.sea_level, world), data)
+		const search = searchRegion(region, replayingSurveyor(corrupted, fixture.sea_level, world), data, 0)
 		expect(() => expect(fixtureJson(search, recording.grid)).toEqual(recording)).toThrow()
 		expect(search.candidateSite).not.toEqual(expect.objectContaining({ x: site.x, z: site.z }))
 	})
+})
+
+test('a search reads each coarse cell centre\'s surface biome once, its own cells from their Sightings', () => {
+	const grid = createRegionGrid({ size: 64, coarseSpacing: 32 })
+	const reads: string[] = []
+	const sight = (x: number, z: number): Sighting => ({ region: regionAt(grid, x, z), x, z, groundHeight: 70, seaLevel: 63, surfaceBiome: 'minecraft:plains', biomeTie: false })
+	const surveyor: Surveyor = {
+		sight,
+		survey: (x, z) => ({ sighting: sight(x, z), beneath: [], biomeTie: false }),
+		groundHeight: () => 70,
+		biomeAt: () => ({ biome: 'minecraft:plains', biomeTie: false }),
+		surfaceBiomeAt: (x, z) => {
+			reads.push(`${x},${z}`)
+			return { biome: 'minecraft:plains', biomeTie: false }
+		},
+	}
+	const registry: BiomeRegistry = { biomes: ['minecraft:ocean', 'minecraft:plains'], tags: {} }
+	const data = parseConstraintsAndScores({}, { 'x:a': { type: 'near_biome', biomes: 'minecraft:ocean', max_cells: 1, weight: 1 } }, registry)
+	searchRegion(regionAt(grid, 0, 0), surveyor, data, 0)
+	expect(reads.sort()).toEqual(['-16,16', '-16,48', '16,-16', '16,80', '48,-16', '48,80', '80,16', '80,48'])
 })

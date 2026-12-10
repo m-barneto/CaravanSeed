@@ -1,8 +1,9 @@
 import { strToU8, zipSync } from 'fflate'
 import { CONSTRAINTS_AND_SCORES_BASES, datapackEntry } from './builtInConstraintsAndScores.js'
+import type { EntryKind } from './constraintsAndScores.js'
 import type { RegionGrid } from './regionGrid.js'
 import type { ConstraintsAndScoresJson, LayeredConstraintsAndScores } from './settings.js'
-import { canonicalJson, constraintsAndScoresInForce, DEFAULT_REGION_GRID, REGION_GRID_KEYS } from './settings.js'
+import { canonicalJson, constraintsAndScoresInForce, DEFAULT_REGION_GRID, DEFAULT_SETTINGS, MINIMUM_SITE_SCORE_KEY, NUMBER, REGION_GRID_KEYS } from './settings.js'
 import type { TectonicConfig } from './tectonicSettings.js'
 import { completeTectonicConfig, parseTectonicConfig } from './tectonicSettings.js'
 
@@ -20,24 +21,34 @@ export function importTectonicJson(text: string): TectonicConfig {
 	return completeTectonicConfig(parseTectonicConfig(text))
 }
 
-export function exportServerConfig(grid: RegionGrid): string {
-	return (Object.entries(REGION_GRID_KEYS) as [keyof RegionGrid, string][]).map(([field, key]) => `${key} = ${grid[field]}\n`).join('')
+export type ServerConfig = { regionGrid: RegionGrid, minimumSiteScore: number }
+
+export function exportServerConfig({ regionGrid, minimumSiteScore }: ServerConfig): string {
+	const grid = (Object.entries(REGION_GRID_KEYS) as [keyof RegionGrid, string][]).map(([field, key]) => `${key} = ${regionGrid[field]}\n`).join('')
+	// NeoForge reads 0 as an integer and rejects it for a double value, so whole numbers keep a .0.
+	return `${grid}${MINIMUM_SITE_SCORE_KEY} = ${Number.isInteger(minimumSiteScore) ? minimumSiteScore.toFixed(1) : minimumSiteScore}\n`
 }
 
-// Reads the RegionGrid from caravanseed-server.toml; a missing value takes its default, like NeoForge.
-export function importServerConfig(text: string): RegionGrid {
+// Reads caravanseed-server.toml; a missing value takes its default, like NeoForge.
+export function importServerConfig(text: string): ServerConfig {
 	const grid = { ...DEFAULT_REGION_GRID }
+	let minimumSiteScore = DEFAULT_SETTINGS.minimumSiteScore
 	const fields = Object.entries(REGION_GRID_KEYS) as [keyof RegionGrid, string][]
 	for (const line of text.split(/\r?\n/)) {
 		const content = line.replace(/#.*$/, '').trim()
 		if (content === '') continue
-		const match = content.match(/^([a-z_]+)\s*=\s*(-?\d+)$/)
-		if (!match) throw new Error(`caravanseed-server.toml: can't read "${line.trim()}"`)
+		const match = content.match(/^([a-z_]+)\s*=\s*(\S+)$/)
+		if (!match || !NUMBER.test(match[2])) throw new Error(`caravanseed-server.toml: can't read "${line.trim()}"`)
+		if (match[1] === MINIMUM_SITE_SCORE_KEY) {
+			minimumSiteScore = Number(match[2])
+			continue
+		}
 		const field = fields.find(([, key]) => key === match[1])?.[0]
 		if (field === undefined) throw new Error(`caravanseed-server.toml: unknown value ${match[1]}`)
+		if (!/^-?\d+$/.test(match[2])) throw new Error(`caravanseed-server.toml: ${match[1]} must be a whole number, not ${match[2]}`)
 		grid[field] = Number(match[2])
 	}
-	return grid
+	return { regionGrid: grid, minimumSiteScore }
 }
 
 export function datapackOverModBuiltIns(layered: LayeredConstraintsAndScores): ConstraintsAndScoresJson {
@@ -50,16 +61,31 @@ export function datapackOverModBuiltIns(layered: LayeredConstraintsAndScores): C
 	return { constraints: overBuiltIns(constraints, inForce.constraints), scores: overBuiltIns(scores, inForce.scores) }
 }
 
+// The mod's resource files to write and to delete so that its built-ins become these.
+export function builtInChanges(builtIns: ConstraintsAndScoresJson): { files: TextFile[], deleted: string[] } {
+	const { mod } = CONSTRAINTS_AND_SCORES_BASES
+	const changed = (kind: EntryKind) => Object.fromEntries(Object.entries(builtIns[kind]).filter(([id, json]) => canonicalJson(json) !== canonicalJson(mod[kind][id])))
+	const gone = (kind: EntryKind) => Object.keys(mod[kind]).filter(id => !Object.hasOwn(builtIns[kind], id)).map(id => datapackPath(kind, id))
+	return {
+		files: exportDatapack({ constraints: changed('constraints'), scores: changed('scores') }).filter(f => f.path !== 'pack.mcmeta'),
+		deleted: [...gone('constraints'), ...gone('scores')],
+	}
+}
+
+// Like the mod's loader: <namespace>:<path> is data/<namespace>/caravanseed/{constraint,score}/<path>.json.
+export function datapackPath(kind: EntryKind, id: string) {
+	const [namespace, path] = id.includes(':') ? id.split(':', 2) : ['minecraft', id]
+	return `data/${namespace}/caravanseed/${kind === 'constraints' ? 'constraint' : 'score'}/${path}.json`
+}
+
 export function exportDatapack(data: ConstraintsAndScoresJson): TextFile[] {
-	const entries = (kind: string, entries: Record<string, unknown>) => Object.entries(entries).map(([id, json]) => {
-		const [namespace, path] = id.includes(':') ? id.split(':', 2) : ['minecraft', id]
-		return { path: `data/${namespace}/caravanseed/${kind}/${path}.json`, text: `${JSON.stringify(json, null, 2)}\n` }
-	})
+	const entries = (kind: EntryKind, entries: Record<string, unknown>) => Object.entries(entries).map(([id, json]) =>
+		({ path: datapackPath(kind, id), text: `${JSON.stringify(json, null, 2)}\n` }))
 	const packMeta = { pack: { pack_format: DATA_PACK_FORMAT, description: 'CaravanSeed Constraints and Scores' } }
 	return [
 		{ path: 'pack.mcmeta', text: `${JSON.stringify(packMeta, null, 2)}\n` },
-		...entries('constraint', data.constraints),
-		...entries('score', data.scores),
+		...entries('constraints', data.constraints),
+		...entries('scores', data.scores),
 	]
 }
 

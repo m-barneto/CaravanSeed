@@ -1,19 +1,12 @@
 import type { RegionGrid } from './regionGrid.js'
 import type { JudgedSighting, JudgedSurvey, RegionSearch } from './regionSearch.js'
 
-export const MIN_REGION_PIXELS = 128
-
 // Block coordinates; max is exclusive.
 export type BlockBounds = { minX: number, minZ: number, maxX: number, maxZ: number }
 
 export type RegionCoords = { x: number, z: number }
 
-export function regionsVisibleAtZoom(grid: RegionGrid, zoom: number) {
-	return grid.size * 2 ** zoom >= MIN_REGION_PIXELS
-}
-
-export function regionsOnScreen(grid: RegionGrid, bounds: BlockBounds, zoom: number): RegionCoords[] {
-	if (!regionsVisibleAtZoom(grid, zoom)) return []
+export function regionsOnScreen(grid: RegionGrid, bounds: BlockBounds): RegionCoords[] {
 	const centreX = (bounds.minX + bounds.maxX) / 2
 	const centreZ = (bounds.minZ + bounds.maxZ) / 2
 	const distanceToCentre = ({ x, z }: RegionCoords) => Math.hypot((x + 0.5) * grid.size - centreX, (z + 0.5) * grid.size - centreZ)
@@ -26,14 +19,14 @@ export function regionsOnScreen(grid: RegionGrid, bounds: BlockBounds, zoom: num
 	return regions.sort((a, b) => distanceToCentre(a) - distanceToCentre(b))
 }
 
-export type RecordsAtBlock = { sighting: JudgedSighting | undefined, survey: JudgedSurvey | undefined }
+export type RecordsAtBlock = { sighting: JudgedSighting, survey: JudgedSurvey | undefined }
 
 export function recordsAt(search: RegionSearch, x: number, z: number): RecordsAtBlock {
 	const { coarseSpacing } = search.region.grid
 	const half = coarseSpacing / 2
 	const within = (centre: number, at: number) => at >= centre - half && at < centre + half
 	return {
-		sighting: search.sightings.find(({ sighting }) => within(sighting.x, x) && within(sighting.z, z)),
+		sighting: search.sightings.find(({ sighting }) => within(sighting.x, x) && within(sighting.z, z))!,
 		survey: search.surveys.find(({ survey }) => within(survey.sighting.x, x) && within(survey.sighting.z, z)),
 	}
 }

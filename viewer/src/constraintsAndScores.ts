@@ -6,36 +6,41 @@ import type { Sighting, Surroundings, Survey } from './surveyor.js'
 // The shape of biomes.json: tag IDs are without '#'.
 export type BiomeRegistry = { biomes: string[], tags: Record<string, string[]> }
 
-export type Constraint = { id: string } & (
-	| { judgesSighting: true, test(sighting: Sighting): boolean }
-	| { judgesSighting: false, test(survey: Survey): boolean })
+// maxCells: for near_biome, how many coarse cells away it reads.
+export type Constraint = { id: string, maxCells?: number } & (
+	| { judgesSighting: true, test(sighting: Sighting, surroundings: Surroundings): boolean }
+	| { judgesSighting: false, test(survey: Survey, surroundings: Surroundings): boolean })
 
-export type Score = { id: string, weight: number } & (
+export type Score = { id: string, weight: number, note?: string, maxCells?: number } & (
 	| { judgesSighting: true, value(sighting: Sighting): number }
 	| { judgesSighting: false, value(survey: Survey, surroundings: Surroundings): number })
 
 export type ConstraintVerdict = { id: string, passed: boolean }
 
-export type ScoreTerm = { id: string, value: number, weight: number }
+export type ScoreTerm = { id: string, value: number, weight: number, note?: string }
 
 export type ConstraintsAndScores = { constraints: Constraint[], scores: Score[] }
 
-export function ruledOutBy(data: ConstraintsAndScores, survey: Survey): string | null {
-	const failed = data.constraints.find(c => c.judgesSighting ? !c.test(survey.sighting) : !c.test(survey))
+// The most coarse cells away any Constraint or Score reads.
+export function cellsAround(data: ConstraintsAndScores): number {
+	return Math.max(0, ...[...data.constraints, ...data.scores].map(entry => entry.maxCells ?? 0))
+}
+
+export function ruledOutBy(data: ConstraintsAndScores, survey: Survey, surroundings: Surroundings): string | null {
+	return constraintVerdicts(data, survey, surroundings).find(v => !v.passed)?.id ?? null
+}
+
+export function ruledOutBySighting(data: ConstraintsAndScores, sighting: Sighting, surroundings: Surroundings): string | null {
+	const failed = data.constraints.find(c => c.judgesSighting && !c.test(sighting, surroundings))
 	return failed?.id ?? null
 }
 
-export function ruledOutBySighting(data: ConstraintsAndScores, sighting: Sighting): string | null {
-	const failed = data.constraints.find(c => c.judgesSighting && !c.test(sighting))
-	return failed?.id ?? null
-}
-
-export function constraintVerdicts(data: ConstraintsAndScores, survey: Survey): ConstraintVerdict[] {
-	return data.constraints.map(c => ({ id: c.id, passed: c.judgesSighting ? c.test(survey.sighting) : c.test(survey) }))
+export function constraintVerdicts(data: ConstraintsAndScores, survey: Survey, surroundings: Surroundings): ConstraintVerdict[] {
+	return data.constraints.map(c => ({ id: c.id, passed: c.judgesSighting ? c.test(survey.sighting, surroundings) : c.test(survey, surroundings) }))
 }
 
 export function scoreTerms(data: ConstraintsAndScores, survey: Survey, surroundings: Surroundings): ScoreTerm[] {
-	return data.scores.map(score => ({ id: score.id, value: score.judgesSighting ? score.value(survey.sighting) : score.value(survey, surroundings), weight: score.weight }))
+	return data.scores.map(score => ({ id: score.id, value: score.judgesSighting ? score.value(survey.sighting) : score.value(survey, surroundings), weight: score.weight, note: score.note }))
 }
 
 export function siteScore(data: ConstraintsAndScores, survey: Survey, surroundings: Surroundings): number {
@@ -75,14 +80,14 @@ export function parseConstraintsAndScores(constraints: Record<string, unknown>, 
 export type EntryKind = 'constraints' | 'scores'
 
 // The fields an entry of each type has, as the editor shows them: biome_rule is one of in or not_in.
-export type EntryField = 'biome_rule' | 'biomes' | 'min' | 'max' | 'min_depth' | 'max_depth' | 'from' | 'to' | 'max_distance' | 'radius' | 'tolerance' | 'weight'
+export type EntryField = 'biome_rule' | 'biomes' | 'min' | 'max' | 'min_depth' | 'max_depth' | 'from' | 'to' | 'max_distance' | 'max_cells' | 'radius' | 'tolerance' | 'weight'
 
 export const ENTRY_TYPES: Record<EntryKind, Record<string, EntryField[]>> = {
-	constraints: { surface_biome: ['biome_rule'], biome_beneath: ['biome_rule', 'min_depth', 'max_depth'], ground_height: ['min', 'max'] },
-	scores: { surface_biome: ['biomes', 'weight'], ground_height: ['from', 'to', 'weight'], region_centre: ['weight'], water_distance: ['biomes', 'max_distance', 'weight'], flat_ground: ['radius', 'tolerance', 'weight'] },
+	constraints: { surface_biome: ['biome_rule'], biome_beneath: ['biome_rule', 'min_depth', 'max_depth'], ground_height: ['min', 'max'], near_biome: ['biome_rule', 'max_cells'] },
+	scores: { surface_biome: ['biomes', 'weight'], ground_height: ['from', 'to', 'weight'], region_edge: ['max_distance', 'weight'], water_distance: ['biomes', 'max_distance', 'weight'], flat_ground: ['radius', 'tolerance', 'weight'], near_biome: ['biomes', 'max_cells', 'weight'] },
 }
 
-// A valid entry of the type where the type needs one, keeping only the biome set and enabled of the previous entry.
+// A valid entry of the type where the type needs one, keeping only the biome set, note and enabled of the previous entry.
 export function entryOfType(kind: EntryKind, type: string, previous: JsonObject): JsonObject {
 	const biomes = previous.in ?? previous.not_in ?? previous.biomes ?? []
 	const entry: JsonObject = { type }
@@ -92,10 +97,12 @@ export function entryOfType(kind: EntryKind, type: string, previous: JsonObject)
 		else if (field === 'from') entry.from = 0
 		else if (field === 'to') entry.to = 64
 		else if (field === 'max_distance') entry.max_distance = 128
+		else if (field === 'max_cells') entry.max_cells = 2
 		else if (field === 'radius') entry.radius = 16
 		else if (field === 'tolerance') entry.tolerance = 8
 		else if (field === 'weight') entry.weight = 1
 	}
+	if (kind === 'scores' && typeof previous.note === 'string') entry.note = previous.note
 	if (previous.enabled === false) entry.enabled = false
 	return entry
 }
@@ -172,6 +179,12 @@ function parseConstraint(id: string, json: JsonObject, biomeSet: (json: unknown)
 				},
 			}
 		}
+		case 'near_biome': {
+			const isIn = inOrNotIn(json)
+			const biomes = biomeSet(json[isIn ? 'in' : 'not_in'])
+			const maxCells = readPositiveInt(json, 'max_cells')
+			return { id, maxCells, judgesSighting: true, test: (sighting: Sighting, surroundings: Surroundings) => (cellsToNearest(biomes, maxCells, sighting, surroundings) !== null) === isIn }
+		}
 		default:
 			throw new Error(`Unknown Constraint type ${type}`)
 	}
@@ -186,6 +199,11 @@ function inOrNotIn(json: JsonObject) {
 }
 
 function parseScore(id: string, json: JsonObject, biomeSet: (json: unknown) => BiomeSet): Score {
+	const note = Object.hasOwn(json, 'note') ? readString(json, 'note') : undefined
+	return { ...parseScoreOfType(id, json, biomeSet), note }
+}
+
+function parseScoreOfType(id: string, json: JsonObject, biomeSet: (json: unknown) => BiomeSet): Score {
 	const type = readString(json, 'type')
 	const weight = readNumber(json, 'weight')
 	switch (type) {
@@ -201,20 +219,21 @@ function parseScore(id: string, json: JsonObject, biomeSet: (json: unknown) => B
 			}
 			return { id, weight, judgesSighting: true, value: sighting => clamp01((sighting.groundHeight - sighting.seaLevel - from) / (to - from)) }
 		}
-		case 'region_centre':
+		case 'region_edge': {
+			const maxDistance = readPositiveInt(json, 'max_distance')
 			return {
 				id,
 				weight,
 				judgesSighting: true,
 				value: sighting => {
 					const { region } = sighting
-					const half = region.grid.size / 2
-					const dx = sighting.x - (minBlockX(region) + half)
-					const dz = sighting.z - (minBlockZ(region) + half)
-					const distance = Math.sqrt(dx * dx + dz * dz)
-					return clamp01(1 - distance / (half - region.grid.margin))
+					const { size } = region.grid
+					const dx = sighting.x - minBlockX(region)
+					const dz = sighting.z - minBlockZ(region)
+					return Math.min(Math.min(dx, size - dx, dz, size - dz) / maxDistance, 1)
 				},
 			}
+		}
 		case 'water_distance': {
 			const biomes = biomeSet(json.biomes)
 			const maxDistance = readPositiveInt(json, 'max_distance')
@@ -224,6 +243,11 @@ function parseScore(id: string, json: JsonObject, biomeSet: (json: unknown) => B
 			const radius = readPositiveInt(json, 'radius')
 			const tolerance = readPositiveInt(json, 'tolerance')
 			return { id, weight, judgesSighting: false, value: (survey, surroundings) => flatGround(radius, tolerance, survey.sighting, surroundings) }
+		}
+		case 'near_biome': {
+			const biomes = biomeSet(json.biomes)
+			const maxCells = readPositiveInt(json, 'max_cells')
+			return { id, weight, maxCells, judgesSighting: false, value: (survey, surroundings) => 1 - (cellsToNearest(biomes, maxCells, survey.sighting, surroundings) ?? maxCells) / maxCells }
 		}
 		default:
 			throw new Error(`Unknown Score type ${type}`)
@@ -253,6 +277,34 @@ function waterDistance(biomes: BiomeSet, maxDistance: number, sighting: Sighting
 	return 0
 }
 
+// The cell offsets within maxCells, nearest first, with their squared distances; by maxCells.
+const cellOffsets = new Map<number, [number, number, number][]>()
+
+// Like Surroundings.cellsToNearest: null when no cell within maxCells counts.
+function cellsToNearest(biomes: BiomeSet, maxCells: number, sighting: Sighting, surroundings: Surroundings): number | null {
+	const spacing = sighting.region.grid.coarseSpacing
+	const cellX = Math.floor(sighting.x / spacing)
+	const cellZ = Math.floor(sighting.z / spacing)
+	let offsets = cellOffsets.get(maxCells)
+	if (!offsets) {
+		offsets = []
+		for (let i = -maxCells; i <= maxCells; i++) {
+			for (let j = -maxCells; j <= maxCells; j++) {
+				if (i * i + j * j <= maxCells * maxCells) offsets.push([i, j, i * i + j * j])
+			}
+		}
+		offsets.sort((a, b) => a[2] - b[2])
+		cellOffsets.set(maxCells, offsets)
+	}
+	for (const [i, j, distanceSquared] of offsets) {
+		const reading = surroundings.surfaceBiomeAt((cellX + i) * spacing + Math.trunc(spacing / 2), (cellZ + j) * spacing + Math.trunc(spacing / 2))
+		if (!reading.biomeTie && biomes(reading.biome)) {
+			return Math.sqrt(distanceSquared)
+		}
+	}
+	return null
+}
+
 // Like Score.FlatGround.
 function flatGround(radius: number, tolerance: number, sighting: Sighting, surroundings: Surroundings) {
 	let min = sighting.groundHeight
@@ -274,25 +326,24 @@ function clamp01(value: number) {
 }
 
 function parseBiomeSet(json: unknown, registry: BiomeRegistry): BiomeSet {
-	if (typeof json === 'string' && json.startsWith('#')) {
-		const location = parseResourceLocation(json.substring(1))
-		const tag = `${location.namespace}:${location.path}`
-		if (!Object.hasOwn(registry.tags, tag)) {
-			throw new Error(`Unknown biome tag #${tag}`)
-		}
-		const members = registry.tags[tag]
-		return biome => members.includes(biome)
-	}
-	const ids = (Array.isArray(json) ? json : [json]).map(element => {
+	const ids = (Array.isArray(json) ? json : [json]).flatMap(element => {
 		if (typeof element !== 'string') {
 			throw new Error(`Expected biome to be a string, not ${JSON.stringify(element)}`)
+		}
+		if (element.startsWith('#')) {
+			const location = parseResourceLocation(element.substring(1))
+			const tag = `${location.namespace}:${location.path}`
+			if (!Object.hasOwn(registry.tags, tag)) {
+				throw new Error(`Unknown biome tag #${tag}`)
+			}
+			return registry.tags[tag]
 		}
 		const location = parseResourceLocation(element)
 		const id = `${location.namespace}:${location.path}`
 		if (!registry.biomes.includes(id)) {
 			throw new Error(`Unknown biome ${id}`)
 		}
-		return id
+		return [id]
 	})
 	return biome => ids.includes(biome)
 }

@@ -3,6 +3,9 @@ package io.github.mbarneto.caravanseed;
 import com.mojang.datafixers.util.Pair;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.util.Mth;
@@ -15,7 +18,11 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 
-/** Takes Sightings and Surveys from a level's generator and biome source without loading or generating chunks (ADR-0001). */
+/**
+ * Takes Sightings and Surveys from a level's generator and biome source without loading or generating chunks
+ * (ADR-0001). Keeps every surface biome it reads, so searches of neighbouring Regions read the cells they share
+ * once. Safe to use from many threads.
+ */
 public final class Surveyor implements Surroundings {
     private final ChunkGenerator generator;
     private final MultiNoiseBiomeSource biomeSource;
@@ -23,6 +30,7 @@ public final class Surveyor implements Surroundings {
     private final RandomState randomState;
     private final LevelHeightAccessor heights;
     private final RegionGrid grid;
+    private final Map<Long, BiomeReading> surfaceBiomes = new ConcurrentHashMap<>();
 
     public Surveyor(ChunkGenerator generator, Holder.Reference<MultiNoiseBiomeSourceParameterList> biomeTable,
             RandomState randomState, LevelHeightAccessor heights, RegionGrid grid) {
@@ -40,6 +48,7 @@ public final class Surveyor implements Surroundings {
     public Sighting sight(int x, int z) {
         int ground = groundHeight(x, z);
         BiomeReading surface = biomeAt(x, ground, z);
+        surfaceBiomes.put(BlockPos.asLong(x, 0, z), surface);
         return new Sighting(grid.regionAt(x, z), x, z, ground, generator.getSeaLevel(), surface.biome(), surface.tie());
     }
 
@@ -61,6 +70,19 @@ public final class Surveyor implements Surroundings {
     @Override
     public int groundHeight(int x, int z) {
         return generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heights, randomState);
+    }
+
+    @Override
+    public BiomeReading surfaceBiomeAt(int x, int z) {
+        // Not computeIfAbsent, which would hold a lock while reading the world. Two threads may read the
+        // same place; both get the same biome or a Biome Tie.
+        long key = BlockPos.asLong(x, 0, z);
+        BiomeReading reading = surfaceBiomes.get(key);
+        if (reading == null) {
+            reading = Surroundings.super.surfaceBiomeAt(x, z);
+            surfaceBiomes.put(key, reading);
+        }
+        return reading;
     }
 
     @Override

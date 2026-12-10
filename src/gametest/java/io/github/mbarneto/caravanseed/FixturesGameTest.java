@@ -46,7 +46,7 @@ public final class FixturesGameTest {
     private static final Gson GSON = new Gson();
     private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final List<Long> SEEDS = List.of(0L, 12345L, -4172144997902289642L);
-    private static final List<RegionGrid> GRIDS = List.of(new RegionGrid(512, 64, 32), new RegionGrid(256, 32, 32));
+    private static final List<RegionGrid> GRIDS = List.of(new RegionGrid(512, 32), new RegionGrid(256, 32));
     private static final int POINTS_ACROSS = 33;
     // Not a multiple of 4, so the points fall at every offset within a biome cell.
     private static final int POINT_SPACING = 67;
@@ -56,11 +56,11 @@ public final class FixturesGameTest {
             "not_ocean", "{\"type\": \"surface_biome\", \"not_in\": \"#minecraft:is_ocean\"}",
             "no_shallow_lush_caves", "{\"type\": \"biome_beneath\", \"not_in\": \"minecraft:lush_caves\", \"max_depth\": 40}"));
     private static final Map<String, String> SCORES = new TreeMap<>(Map.of(
-            "region_centre", "{\"type\": \"region_centre\", \"weight\": 1}",
-            "low_ground", "{\"type\": \"ground_height\", \"from\": 64, \"to\": 0, \"weight\": 0.5}",
-            "forest", "{\"type\": \"surface_biome\", \"biomes\": \"#minecraft:is_forest\", \"weight\": 0.25}",
-            "near_ocean", "{\"type\": \"water_distance\", \"biomes\": \"#minecraft:is_ocean\", \"max_distance\": 96, \"weight\": 0.5}",
-            "flat_ground", "{\"type\": \"flat_ground\", \"radius\": 8, \"tolerance\": 6, \"weight\": 0.5}"));
+            "region_edge", "{\"type\": \"region_edge\", \"note\": \"Keeps Candidate Sites apart: away from the Region edge.\", \"max_distance\": 64, \"weight\": 1}",
+            "low_ground", "{\"type\": \"ground_height\", \"note\": \"Lower ground near sea level.\", \"from\": 64, \"to\": 0, \"weight\": 0.5}",
+            "forest", "{\"type\": \"surface_biome\", \"note\": \"Wood and food: the site itself is in a forest.\", \"biomes\": \"#minecraft:is_forest\", \"weight\": 0.25}",
+            "near_ocean", "{\"type\": \"water_distance\", \"note\": \"Fishing: an ocean close by.\", \"biomes\": \"#minecraft:is_ocean\", \"max_distance\": 96, \"weight\": 0.5}",
+            "flat_ground", "{\"type\": \"flat_ground\", \"note\": \"Room to build: level ground around the site.\", \"radius\": 8, \"tolerance\": 6, \"weight\": 0.5}"));
 
     // Its own template namespace lets the runs under other Tectonic settings run only this test.
     @GameTest(template = "empty")
@@ -130,7 +130,7 @@ public final class FixturesGameTest {
                 Surveyor gridSurveyor = overworld.surveyor(grid);
                 for (int rx = -1; rx <= 0; rx++) {
                     for (int rz = -1; rz <= 0; rz++) {
-                        searches.add(regionSearch(RegionSearch.of(new Region(grid, rx, rz), gridSurveyor, data), constraintIds));
+                        searches.add(regionSearch(RegionSearch.of(new Region(grid, rx, rz), gridSurveyor, data, 0), constraintIds));
                     }
                 }
             }
@@ -200,7 +200,6 @@ public final class FixturesGameTest {
         JsonObject json = new JsonObject();
         JsonObject gridJson = new JsonObject();
         gridJson.addProperty("size", grid.size());
-        gridJson.addProperty("margin", grid.margin());
         gridJson.addProperty("coarse_spacing", grid.coarseSpacing());
         json.add("grid", gridJson);
         json.add("region", GSON.toJsonTree(new int[] {search.region().x(), search.region().z()}));

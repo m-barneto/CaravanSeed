@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import type { Settings } from '../src/settings.js'
@@ -14,30 +14,35 @@ const variantTectonic = parseTectonicConfig(readFileSync(join(FIXTURES, 'tectoni
 
 const changed: Settings = {
 	tectonic: withTectonicSetting(variantTectonic, 'caves.cheese_enabled', false),
-	regionGrid: { size: 256, margin: 16, coarseSpacing: 64 },
+	regionGrid: { size: 256, coarseSpacing: 64 },
+	minimumSiteScore: 0.5,
 	constraintsAndScores: {
 		base: 'fixtures',
 		packs: {
 			constraints: { 'pack:dry/not_ocean': { type: 'surface_biome', not_in: '#minecraft:is_ocean' } },
-			scores: { 'pack:centre': { type: 'region_centre', weight: 0.5 }, 'pack:forest': { type: 'surface_biome', biomes: ['minecraft:forest', 'minecraft:birch_forest'], weight: 0.25 } },
+			scores: { 'pack:centre': { type: 'region_edge', max_distance: 64, weight: 0.5 }, 'pack:forest': { type: 'surface_biome', biomes: ['minecraft:forest', 'minecraft:birch_forest'], weight: 0.25 } },
 		},
 	},
 }
 
-const MOD_BUILT_INS = {
-	constraints: {
-		'caravanseed:above_sea_level': { type: 'ground_height', min: 1 },
-		'caravanseed:not_ocean': { type: 'surface_biome', not_in: '#minecraft:is_ocean' },
-		'caravanseed:not_river': { type: 'surface_biome', not_in: '#minecraft:is_river' },
-	},
-	scores: {
-		'caravanseed:flat_ground': { type: 'flat_ground', radius: 16, tolerance: 8, weight: 1 },
-		'caravanseed:forest': { type: 'surface_biome', biomes: '#minecraft:is_forest', weight: 0.5 },
-		'caravanseed:near_river': { type: 'water_distance', biomes: '#minecraft:is_river', max_distance: 128, weight: 1 },
-		'caravanseed:plains': { type: 'surface_biome', biomes: '#c:is_plains', weight: 0.5 },
-		'caravanseed:region_centre': { type: 'region_centre', weight: 1 },
-	},
+const RESOURCES = join(import.meta.dirname, '../../src/main/resources/data')
+
+// The mod's built-ins as they are on disk, read here apart from the viewer's own loader.
+function readModBuiltIns() {
+	const builtIns: { constraints: Record<string, unknown>, scores: Record<string, unknown> } = { constraints: {}, scores: {} }
+	for (const namespace of readdirSync(RESOURCES)) {
+		for (const [folder, kind] of [['constraint', 'constraints'], ['score', 'scores']] as const) {
+			const root = join(RESOURCES, namespace, 'caravanseed', folder)
+			if (!existsSync(root)) continue
+			for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.json'))) {
+				builtIns[kind][`${namespace}:${file.replaceAll('\\', '/').slice(0, -'.json'.length)}`] = JSON.parse(readFileSync(join(root, file), 'utf8'))
+			}
+		}
+	}
+	return builtIns
 }
+
+const MOD_BUILT_INS = readModBuiltIns()
 
 describe('Constraints and Scores in force', () => {
 	test('start from the mod\'s built-ins, read from its resources', () => {
@@ -50,9 +55,11 @@ describe('Constraints and Scores in force', () => {
 	})
 
 	test('layer packs on the base: a pack adds entries and replaces or turns off the base\'s entries by ID', () => {
+			const [turnedOff] = Object.keys(MOD_BUILT_INS.constraints)
+		const [replaced] = Object.keys(MOD_BUILT_INS.scores)
 		const packs = {
-			constraints: { 'caravanseed:not_river': { enabled: false }, 'pack:dry': { type: 'ground_height', min: 4 } },
-			scores: { 'caravanseed:region_centre': { type: 'region_centre', weight: 0.5 } },
+			constraints: { [turnedOff]: { enabled: false }, 'pack:dry': { type: 'ground_height', min: 4 } },
+			scores: { [replaced]: { type: 'region_edge', max_distance: 64, weight: 0.5 } },
 		}
 		const inForce = constraintsAndScoresInForce({ base: 'mod', packs })
 		expect(inForce).toEqual({
@@ -60,8 +67,9 @@ describe('Constraints and Scores in force', () => {
 			scores: { ...MOD_BUILT_INS.scores, ...packs.scores },
 		})
 		const valid = validateSettings({ ...DEFAULT_SETTINGS, constraintsAndScores: { base: 'mod', packs } }, registry).constraintsAndScores
-		expect(valid.constraints.map(c => c.id)).toEqual(['caravanseed:above_sea_level', 'pack:dry', 'caravanseed:not_ocean'])
-		expect(valid.scores.map(s => [s.id, s.weight])).toEqual([['caravanseed:flat_ground', 1], ['caravanseed:forest', 0.5], ['caravanseed:near_river', 1], ['caravanseed:plains', 0.5], ['caravanseed:region_centre', 0.5]])
+		expect(valid.constraints.map(c => c.id)).toContain('pack:dry')
+		expect(valid.constraints.map(c => c.id)).not.toContain(turnedOff)
+		expect(valid.scores.find(s => s.id === replaced)?.weight).toBe(0.5)
 	})
 })
 
@@ -74,7 +82,7 @@ describe('settings in the URL', () => {
 
 	test('changed settings survive a round trip with either base, keeping only what differs', () => {
 		const search = formatSettings(changed)
-		expect(search).toMatch(/^cs_base=fixtures&biomes\.temperature_scale=0\.5&caves\.cheese_enabled=false&continents\.ocean_offset=-0\.4&region_size=256&region_margin=16&coarse_spacing=64&cs_packs=[\w-]+$/)
+		expect(search).toMatch(/^cs_base=fixtures&biomes\.temperature_scale=0\.5&caves\.cheese_enabled=false&continents\.ocean_offset=-0\.4&region_size=256&coarse_spacing=64&minimum_site_score=0\.5&cs_packs=[\w-]+$/)
 		expect(parseSettings(`?seed=5&${search}`)).toEqual(changed)
 		const onMod: Settings = { ...changed, constraintsAndScores: { ...changed.constraintsAndScores, base: 'mod' } }
 		expect(parseSettings(`?seed=5&${formatSettings(onMod)}`)).toEqual(onMod)
@@ -103,7 +111,7 @@ describe('settings in the URL', () => {
 	})
 
 	test('keeps invalid values for the settings panel to report', () => {
-		expect(parseSettings('?region_margin=300').regionGrid.margin).toBe(300)
+		expect(parseSettings('?coarse_spacing=48').regionGrid.coarseSpacing).toBe(48)
 	})
 })
 
@@ -136,24 +144,26 @@ describe('cache keys', () => {
 describe('validateSettings', () => {
 	test('accepts the defaults and the changed settings', () => {
 		expect(validateSettings(DEFAULT_SETTINGS, registry).regionGrid).toEqual(DEFAULT_SETTINGS.regionGrid)
-		expect(validateSettings(changed, registry).constraintsAndScores.scores.map(s => s.id)).toEqual(['pack:centre', 'fixture:flat_ground', 'fixture:forest', 'pack:forest', 'fixture:low_ground', 'fixture:near_ocean', 'fixture:region_centre'])
+		expect(validateSettings(changed, registry).constraintsAndScores.scores.map(s => s.id)).toEqual(['pack:centre', 'fixture:flat_ground', 'fixture:forest', 'pack:forest', 'fixture:low_ground', 'fixture:near_ocean', 'fixture:region_edge'])
 	})
 
 	test('reports every invalid part at once', () => {
 		const invalid: Settings = {
 			tectonic: withTectonicSetting(DEFAULT_SETTINGS.tectonic, 'global_terrain.min_y', -60),
-			regionGrid: { ...DEFAULT_SETTINGS.regionGrid, margin: 300 },
+			regionGrid: { ...DEFAULT_SETTINGS.regionGrid, coarseSpacing: 48 },
+			minimumSiteScore: NaN,
 			constraintsAndScores: { base: 'mod', packs: { constraints: { 'x:a': { type: 'ground_height', min: 1.5 } }, scores: {} } },
 		}
 		expect(() => validateSettings(invalid, registry)).toThrow([
 			'Tectonic\'s min_y must be a multiple of 16 from -2032 to 0, not -60',
-			'Region Margin must be at least 0 and less than half the Region size, not 300',
+			'Coarse spacing must be a power of two no more than the Region size, not 48',
+			'The minimum Site Score must be a number',
 			'Invalid Constraint x:a: Expected min to be an int',
 		].join('\n'))
 		try {
 			validateSettings(invalid, registry)
 		} catch (error) {
-			expect((error as InvalidFields).errors.map(e => e.field)).toEqual(['global_terrain.min_y', 'regionGrid.margin', 'constraints:x:a'])
+			expect((error as InvalidFields).errors.map(e => e.field)).toEqual(['global_terrain.min_y', 'regionGrid.coarseSpacing', 'minimumSiteScore', 'constraints:x:a'])
 		}
 	})
 
@@ -183,8 +193,8 @@ describe('editing pack entries', () => {
 	})
 
 	test('a new entry lives only in the packs', () => {
-		const added = withPackEntry(layered, 'scores', 'custom:region_centre_1', { type: 'region_centre', weight: 1 })
-		expect(Object.keys(added.packs.scores)).toEqual(['custom:region_centre_1'])
-		expect(Object.keys(withoutPackEntry(added, 'scores', 'custom:region_centre_1').packs.scores)).toEqual([])
+		const added = withPackEntry(layered, 'scores', 'custom:region_edge_1', { type: 'region_edge', max_distance: 64, weight: 1 })
+		expect(Object.keys(added.packs.scores)).toEqual(['custom:region_edge_1'])
+		expect(Object.keys(withoutPackEntry(added, 'scores', 'custom:region_edge_1').packs.scores)).toEqual([])
 	})
 })
