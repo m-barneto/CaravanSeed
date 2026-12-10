@@ -15,7 +15,7 @@ type Point = { x: number, z: number, ground: number, biome: string, biome_tie: b
 type RecordedBeneath = { biome: string, highest_y: number }
 type RecordedSurvey = Omit<Point, 'climate'> & { beneath: RecordedBeneath[] }
 type RecordedRegionSearch = {
-	grid: { size: number, fine_spacing: number, margin: number, coarse_spacing: number, refined_cells: number }
+	grid: { size: number, margin: number, coarse_spacing: number }
 	sightings: Omit<Point, 'climate'>[]
 	surveys: RecordedSurvey[]
 }
@@ -66,17 +66,23 @@ describe.each([
 		}
 		expect(mismatches).toEqual([])
 	}, 120_000)
+})
 
-	test.each(seeds)('Sightings and Surveys of %s', file => {
+describe('tectonic-default', () => {
+	const dir = join(FIXTURES, 'tectonic-default')
+	const config = parseTectonicConfig(readFileSync(join(dir, 'tectonic.json'), 'utf8'))
+	const table: BiomeTableEntry[] = readJson(join(dir, 'overworld_biome_table.json')).entries
+
+	test.each(readdirSync(dir).filter(f => f.startsWith('region_searches_seed_')))('Sightings and Surveys of %s', file => {
 		const fixture = readJson(join(dir, file))
 		const world = createWorld(datapacks, config, BigInt(fixture.seed), table)
-		const atOf = (x: number, z: number) => `${settings} seed ${fixture.seed} (${x}, ${z})`
+		const atOf = (x: number, z: number) => `seed ${fixture.seed} (${x}, ${z})`
 		const searches: RecordedRegionSearch[] = fixture.region_searches
 
 		const mismatches: string[] = []
 		for (const search of searches) {
-			const { size, fine_spacing, margin, coarse_spacing, refined_cells } = search.grid
-			const surveyor = createSurveyor(world, createRegionGrid({ size, fineSpacing: fine_spacing, margin, coarseSpacing: coarse_spacing, refinedCells: refined_cells }))
+			const { size, margin, coarse_spacing } = search.grid
+			const surveyor = createSurveyor(world, createRegionGrid({ size, margin, coarseSpacing: coarse_spacing }))
 			for (const recorded of search.sightings) {
 				const sighting = surveyor.sight(recorded.x, recorded.z)
 				const actual = { x: sighting.x, z: sighting.z, ground: sighting.groundHeight, biome: sighting.surfaceBiome, biome_tie: sighting.biomeTie }

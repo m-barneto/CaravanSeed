@@ -22,10 +22,8 @@ const OPEN_TECTONIC_SECTIONS = ['global_terrain', 'continents']
 
 const REGION_GRID_CONTROLS: Record<keyof RegionGrid, { label: string, scale: SliderScale }> = {
 	size: { label: 'Region size', scale: { powersOfTwo: [6, 12] } },
-	fineSpacing: { label: 'Fine Spacing', scale: { powersOfTwo: [0, 6] } },
 	margin: { label: 'Region Margin', scale: { min: 0, max: 1024, step: 8 } },
 	coarseSpacing: { label: 'Coarse Spacing', scale: { powersOfTwo: [2, 10] } },
-	refinedCells: { label: 'Refined cells', scale: { min: 1, max: 32, step: 1 } },
 }
 
 function readable(key: string) {

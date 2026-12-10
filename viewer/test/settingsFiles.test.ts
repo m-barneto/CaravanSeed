@@ -62,7 +62,7 @@ describe('importDatapacks', () => {
 describe('export then import', () => {
 	const settings: Settings = {
 		tectonic: withTectonicSetting(withTectonicSetting(DEFAULT_SETTINGS.tectonic, 'global_terrain.min_y', -128), 'caves.carvers_enabled', false),
-		regionGrid: { size: 1024, fineSpacing: 2, margin: 100, coarseSpacing: 16, refinedCells: 7 },
+		regionGrid: { size: 1024, margin: 100, coarseSpacing: 16 },
 		constraintsAndScores: {
 			base: 'mod',
 			packs: {
@@ -108,7 +108,7 @@ describe('export then import', () => {
 	})
 
 	test('writes the server config values and a 1.21.1 pack.mcmeta', () => {
-		expect(exportServerConfig(settings.regionGrid)).toBe('region_size = 1024\nfine_spacing = 2\nregion_margin = 100\ncoarse_spacing = 16\nrefined_cells = 7\n')
+		expect(exportServerConfig(settings.regionGrid)).toBe('region_size = 1024\nregion_margin = 100\ncoarse_spacing = 16\n')
 		expect(JSON.parse(exportDatapack(settings.constraintsAndScores.packs)[0].text)).toEqual({ pack: { pack_format: 48, description: 'CaravanSeed Constraints and Scores' } })
 	})
 })
@@ -127,8 +127,8 @@ describe('importing files the game wrote', () => {
 	})
 
 	test('reads caravanseed-server.toml as NeoForge writes it', () => {
-		const toml = '#Width of a Region in blocks; a power of two.\nregion_size = 256\n\n#Blocks between the full Surveys.\nfine_spacing = 8\n'
-		expect(importServerConfig(toml)).toEqual({ ...DEFAULT_SETTINGS.regionGrid, size: 256, fineSpacing: 8 })
+		const toml = '#Width of a Region in blocks; a power of two.\nregion_size = 256\n\n#Width of the coarse cells.\ncoarse_spacing = 8\n'
+		expect(importServerConfig(toml)).toEqual({ ...DEFAULT_SETTINGS.regionGrid, size: 256, coarseSpacing: 8 })
 		expect(() => importServerConfig('region_size = "big"')).toThrow('can\'t read "region_size = "big""')
 		expect(() => importServerConfig('spacing = 4')).toThrow('unknown value spacing')
 	})

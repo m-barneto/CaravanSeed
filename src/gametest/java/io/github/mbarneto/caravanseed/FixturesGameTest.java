@@ -46,7 +46,7 @@ public final class FixturesGameTest {
     private static final Gson GSON = new Gson();
     private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final List<Long> SEEDS = List.of(0L, 12345L, -4172144997902289642L);
-    private static final List<RegionGrid> GRIDS = List.of(new RegionGrid(512, 4, 64, 32, 4), new RegionGrid(256, 8, 32, 32, 2));
+    private static final List<RegionGrid> GRIDS = List.of(new RegionGrid(512, 64, 32), new RegionGrid(256, 32, 32));
     private static final int POINTS_ACROSS = 33;
     // Not a multiple of 4, so the points fall at every offset within a biome cell.
     private static final int POINT_SPACING = 67;
@@ -62,15 +62,47 @@ public final class FixturesGameTest {
             "near_ocean", "{\"type\": \"water_distance\", \"biomes\": \"#minecraft:is_ocean\", \"max_distance\": 96, \"weight\": 0.5}",
             "flat_ground", "{\"type\": \"flat_ground\", \"radius\": 8, \"tolerance\": 6, \"weight\": 0.5}"));
 
-    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void writeFixtures(GameTestHelper helper) throws IOException, ReflectiveOperationException {
-        Path dir = Path.of(System.getProperty("caravanseed.fixtures"));
-        Files.createDirectories(dir);
+    // Its own template namespace lets the runs under other Tectonic settings run only this test.
+    @GameTest(template = "empty")
+    public static void writeWorldGenFixtures(GameTestHelper helper) throws IOException, ReflectiveOperationException {
+        Path dir = fixturesDir();
         Files.copy(FMLPaths.CONFIGDIR.get().resolve("tectonic.json"), dir.resolve("tectonic.json"), StandardCopyOption.REPLACE_EXISTING);
         write(dir.resolve("overworld_biome_table.json"), biomeTable(helper));
         Registry<Biome> biomes = helper.getLevel().registryAccess().registryOrThrow(Registries.BIOME);
         Files.writeString(dir.resolve("biomes.json"), PRETTY_GSON.toJson(biomesAndTags(biomes)) + "\n");
 
+        for (long seed : SEEDS) {
+            bindFastNoiseConfigs(helper, seed);
+            SurveyorGameTest.Overworld overworld = SurveyorGameTest.Overworld.of(helper, seed);
+            JsonObject fixture = seedFixture(overworld, seed);
+
+            Surveyor surveyor = overworld.surveyor(GRIDS.getFirst());
+            Climate.Sampler sampler = overworld.randomState().sampler();
+            JsonArray points = new JsonArray();
+            int first = -(POINTS_ACROSS / 2) * POINT_SPACING;
+            for (int i = 0; i < POINTS_ACROSS; i++) {
+                for (int j = 0; j < POINTS_ACROSS; j++) {
+                    Sighting sighting = surveyor.sight(first + i * POINT_SPACING, first + j * POINT_SPACING);
+                    Climate.TargetPoint climate = sampler.sample(
+                            QuartPos.fromBlock(sighting.x()), QuartPos.fromBlock(sighting.groundHeight()), QuartPos.fromBlock(sighting.z()));
+                    JsonObject point = sighting(sighting, sighting.biomeTie());
+                    point.add("climate", GSON.toJsonTree(new long[] {
+                            climate.temperature(), climate.humidity(), climate.continentalness(),
+                            climate.erosion(), climate.depth(), climate.weirdness()}));
+                    points.add(point);
+                }
+            }
+            fixture.add("points", points);
+            write(dir.resolve("seed_" + seed + ".json"), fixture);
+        }
+        bindFastNoiseConfigs(helper, helper.getLevel().getSeed());
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
+    public static void writeRegionSearchFixtures(GameTestHelper helper) throws IOException, ReflectiveOperationException {
+        Path dir = fixturesDir();
+        Registry<Biome> biomes = helper.getLevel().registryAccess().registryOrThrow(Registries.BIOME);
         Map<ResourceLocation, JsonElement> constraintFiles = fixtureFiles(CONSTRAINTS);
         Map<ResourceLocation, JsonElement> scoreFiles = fixtureFiles(SCORES);
         Set<ResourceLocation> biomeTags = biomes.getTagNames().map(TagKey::location).collect(Collectors.toSet());
@@ -92,28 +124,7 @@ public final class FixturesGameTest {
         for (long seed : SEEDS) {
             bindFastNoiseConfigs(helper, seed);
             SurveyorGameTest.Overworld overworld = SurveyorGameTest.Overworld.of(helper, seed);
-            JsonObject fixture = new JsonObject();
-            fixture.addProperty("seed", Long.toString(seed));
-            fixture.addProperty("sea_level", overworld.generator().getSeaLevel());
-
-            Surveyor surveyor = overworld.surveyor(GRIDS.getFirst());
-            Climate.Sampler sampler = overworld.randomState().sampler();
-            JsonArray points = new JsonArray();
-            int first = -(POINTS_ACROSS / 2) * POINT_SPACING;
-            for (int i = 0; i < POINTS_ACROSS; i++) {
-                for (int j = 0; j < POINTS_ACROSS; j++) {
-                    Sighting sighting = surveyor.sight(first + i * POINT_SPACING, first + j * POINT_SPACING);
-                    Climate.TargetPoint climate = sampler.sample(
-                            QuartPos.fromBlock(sighting.x()), QuartPos.fromBlock(sighting.groundHeight()), QuartPos.fromBlock(sighting.z()));
-                    JsonObject point = sighting(sighting, sighting.biomeTie());
-                    point.add("climate", GSON.toJsonTree(new long[] {
-                            climate.temperature(), climate.humidity(), climate.continentalness(),
-                            climate.erosion(), climate.depth(), climate.weirdness()}));
-                    points.add(point);
-                }
-            }
-            fixture.add("points", points);
-
+            JsonObject fixture = seedFixture(overworld, seed);
             JsonArray searches = new JsonArray();
             for (RegionGrid grid : GRIDS) {
                 Surveyor gridSurveyor = overworld.surveyor(grid);
@@ -124,10 +135,21 @@ public final class FixturesGameTest {
                 }
             }
             fixture.add("region_searches", searches);
-            write(dir.resolve("seed_" + seed + ".json"), fixture);
+            write(dir.resolve("region_searches_seed_" + seed + ".json"), fixture);
         }
         bindFastNoiseConfigs(helper, helper.getLevel().getSeed());
         helper.succeed();
+    }
+
+    private static Path fixturesDir() throws IOException {
+        return Files.createDirectories(Path.of(System.getProperty("caravanseed.fixtures")));
+    }
+
+    private static JsonObject seedFixture(SurveyorGameTest.Overworld overworld, long seed) {
+        JsonObject fixture = new JsonObject();
+        fixture.addProperty("seed", Long.toString(seed));
+        fixture.addProperty("sea_level", overworld.generator().getSeaLevel());
+        return fixture;
     }
 
     // Lithostitched seeds its fast noises once, from the server's seed, so each fixture seed must rebind them.
@@ -178,18 +200,14 @@ public final class FixturesGameTest {
         JsonObject json = new JsonObject();
         JsonObject gridJson = new JsonObject();
         gridJson.addProperty("size", grid.size());
-        gridJson.addProperty("fine_spacing", grid.fineSpacing());
         gridJson.addProperty("margin", grid.margin());
         gridJson.addProperty("coarse_spacing", grid.coarseSpacing());
-        gridJson.addProperty("refined_cells", grid.refinedCells());
         json.add("grid", gridJson);
         json.add("region", GSON.toJsonTree(new int[] {search.region().x(), search.region().z()}));
         JsonArray sightings = new JsonArray();
         for (RegionSearch.JudgedSighting coarse : search.sightings()) {
             JsonObject sighting = sighting(coarse.sighting(), coarse.sighting().biomeTie());
             sighting.add("ruled_out_by", ruledOutBy(coarse.ruledOutBy(), constraintIds));
-            sighting.addProperty("estimate", coarse.estimate());
-            sighting.addProperty("refined", coarse.refined());
             sightings.add(sighting);
         }
         json.add("sightings", sightings);

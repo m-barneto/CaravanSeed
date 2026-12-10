@@ -12,7 +12,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("caravanseed")
 @PrefixGameTestTemplate(false)
 public final class CandidateSiteGameTest {
-    private static final RegionGrid GRID = new RegionGrid(512, 4, 64, 32, 4);
+    private static final RegionGrid GRID = new RegionGrid(512, 64, 32);
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
     public static void aBlocksRegionIsFoundByFloorDivision(GameTestHelper helper) {
@@ -26,27 +26,23 @@ public final class CandidateSiteGameTest {
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
     public static void regionGridRejectsInvalidSettings(GameTestHelper helper) {
         List<int[]> invalid = List.of(
-                new int[] {500, 4, 64, 32, 4},
-                new int[] {0, 4, 0, 32, 4},
-                new int[] {1, 1, 0, 1, 4},
-                new int[] {512, 3, 64, 32, 4},
-                new int[] {512, 1024, 64, 1024, 4},
-                new int[] {512, 4, 256, 32, 4},
-                new int[] {512, 4, -1, 32, 4},
-                new int[] {512, 4, 64, 24, 4},
-                new int[] {512, 8, 64, 4, 4},
-                new int[] {512, 4, 64, 1024, 4},
-                new int[] {512, 4, 64, 32, 0});
+                new int[] {500, 64, 32},
+                new int[] {0, 0, 32},
+                new int[] {512, 256, 32},
+                new int[] {512, -1, 32},
+                new int[] {512, 64, 24},
+                new int[] {512, 64, 1024},
+                new int[] {512, 64, 0});
         for (int[] settings : invalid) {
             try {
-                new RegionGrid(settings[0], settings[1], settings[2], settings[3], settings[4]);
+                new RegionGrid(settings[0], settings[1], settings[2]);
                 helper.fail(Arrays.toString(settings) + " was accepted");
             } catch (IllegalArgumentException expected) {
             }
         }
-        new RegionGrid(512, 512, 255, 512, 1);
-        new RegionGrid(2, 1, 0, 1, 1);
-        new RegionGrid(512, 4, 64, 4, 4);
+        new RegionGrid(512, 255, 512);
+        new RegionGrid(2, 0, 1);
+        new RegionGrid(512, 64, 4);
         helper.succeed();
     }
 
@@ -57,13 +53,13 @@ public final class CandidateSiteGameTest {
 
         CandidateSite site = RegionSearch.of(region, surveyor, new ConstraintsAndScores(List.of(), List.of())).candidateSite().orElseThrow();
 
-        int ground = surveyor.sight(-448, -448).groundHeight();
-        helper.assertValueEqual(site, new CandidateSite(region, new BlockPos(-448, ground, -448), 0.0), "Candidate Site");
+        int ground = surveyor.sight(-432, -432).groundHeight();
+        helper.assertValueEqual(site, new CandidateSite(region, new BlockPos(-432, ground, -432), 0.0), "Candidate Site");
         helper.succeed();
     }
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void regionCentreAlonePutsTheSiteAtTheCentreWhateverWasSearchedBefore(GameTestHelper helper) {
+    public static void regionCentreAlonePutsTheSiteNearTheCentreWhateverWasSearchedBefore(GameTestHelper helper) {
         Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(GRID);
         ConstraintsAndScores centre = new ConstraintsAndScores(List.of(), List.of(new Score.RegionCentre(1)));
         Region region = new Region(GRID, 3, -2);
@@ -72,45 +68,28 @@ public final class CandidateSiteGameTest {
         RegionSearch.of(new Region(GRID, 2, -2), surveyor, centre);
         CandidateSite again = RegionSearch.of(region, surveyor, centre).candidateSite().orElseThrow();
 
-        int ground = surveyor.sight(1792, -768).groundHeight();
-        helper.assertValueEqual(first, new CandidateSite(region, new BlockPos(1792, ground, -768), 1.0), "Candidate Site");
+        int ground = surveyor.sight(1776, -784).groundHeight();
+        helper.assertValueEqual(first, new CandidateSite(region, new BlockPos(1776, ground, -784), 1 - Math.sqrt(512) / 192), "Candidate Site");
         helper.assertValueEqual(again, first, "the same site after searching another Region");
         helper.succeed();
     }
 
-    // The four coarse cells around the centre tie on their Estimate, so the one at the lowest x, then z, is
-    // refined alone and the centre itself, in the next cell, is never Surveyed.
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void onlyTheTopCoarseCellsAreRefined(GameTestHelper helper) {
-        RegionGrid grid = new RegionGrid(512, 4, 64, 32, 1);
-        Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(grid);
-        Region region = new Region(grid, 0, 0);
+    public static void aRegionSearchRecordsEverySightingAndASurveyAtEachPassingOne(GameTestHelper helper) {
+        Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(GRID);
 
-        CandidateSite site = RegionSearch.of(region, surveyor, new ConstraintsAndScores(List.of(), List.of(new Score.RegionCentre(1)))).candidateSite().orElseThrow();
-
-        helper.assertValueEqual(site.pos().getX(), 252, "x");
-        helper.assertValueEqual(site.pos().getZ(), 252, "z");
-        helper.assertValueEqual(site.siteScore(), 1 - Math.sqrt(32) / 192, "Site Score");
-        helper.succeed();
-    }
-
-    @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void aRegionSearchRecordsEverySightingTheRefinedCellAndItsSurveys(GameTestHelper helper) {
-        RegionGrid grid = new RegionGrid(512, 4, 64, 32, 1);
-        Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(grid);
-
-        RegionSearch search = RegionSearch.of(new Region(grid, 0, 0), surveyor, new ConstraintsAndScores(List.of(), List.of(new Score.RegionCentre(1))));
+        RegionSearch search = RegionSearch.of(new Region(GRID, 0, 0), surveyor, new ConstraintsAndScores(List.of(), List.of(new Score.RegionCentre(1))));
 
         helper.assertValueEqual(search.sightings().size(), 144, "Sightings, 12 by 12 outside the margin");
-        List<RegionSearch.JudgedSighting> refined = search.sightings().stream().filter(RegionSearch.JudgedSighting::refined).toList();
-        helper.assertValueEqual(refined.size(), 1, "refined cells");
-        helper.assertValueEqual(refined.getFirst().sighting().x(), 240, "refined cell x");
-        helper.assertValueEqual(refined.getFirst().sighting().z(), 240, "refined cell z");
-        helper.assertValueEqual(refined.getFirst().estimate(), 1 - Math.sqrt(512) / 192, "Estimate");
-        helper.assertValueEqual(search.surveys().size(), 64, "Surveys across the refined cell");
+        helper.assertValueEqual(search.surveys().size(), (int) search.sightings().stream().filter(s -> !s.sighting().biomeTie()).count(), "a Survey at every Sighting without a Biome Tie");
+        helper.assertValueEqual(search.surveys().getFirst().survey().sighting().x(), 80, "first Survey x");
+        helper.assertValueEqual(search.surveys().getFirst().survey().sighting().z(), 80, "first Survey z");
         helper.assertTrue(search.surveys().stream().allMatch(s -> s.ruledOutBy().isEmpty()), "no Constraint rules a Survey out");
-        helper.assertValueEqual(search.surveys().getLast().siteScore(), 1 - Math.sqrt(32) / 192, "Site Score at 252, 252");
-        helper.assertValueEqual(search.candidateSite().orElseThrow().pos().getX(), 252, "Candidate Site x");
+        // The four Sightings around the centre tie, so the one at the lowest x, then z, wins.
+        CandidateSite site = search.candidateSite().orElseThrow();
+        helper.assertValueEqual(site.pos().getX(), 240, "Candidate Site x");
+        helper.assertValueEqual(site.pos().getZ(), 240, "Candidate Site z");
+        helper.assertValueEqual(site.siteScore(), 1 - Math.sqrt(512) / 192, "Site Score");
         helper.succeed();
     }
 
@@ -122,21 +101,21 @@ public final class CandidateSiteGameTest {
 
         RegionSearch search = RegionSearch.of(new Region(GRID, 0, 0), surveyor, new ConstraintsAndScores(List.of(anywhere, nowhere, nowhere), List.of()));
 
-        helper.assertTrue(search.sightings().stream().allMatch(c -> c.ruledOutBy().equals(Optional.of(nowhere)) && !c.refined()), "ruled out by nowhere");
+        helper.assertTrue(search.sightings().stream().allMatch(c -> c.ruledOutBy().equals(Optional.of(nowhere))), "ruled out by nowhere");
         helper.assertValueEqual(search.surveys(), List.of(), "Surveys");
         helper.assertValueEqual(search.candidateSite(), Optional.empty(), "Candidate Site");
         helper.succeed();
     }
 
     @GameTest(templateNamespace = "minecraft", template = "bastion/mobs/empty")
-    public static void refinementSkipsThePartOfACellInsideTheMargin(GameTestHelper helper) {
-        RegionGrid grid = new RegionGrid(512, 4, 72, 32, 4);
+    public static void aCellPartlyInsideTheMarginIsSightedWhenItsCentreIsOutside(GameTestHelper helper) {
+        RegionGrid grid = new RegionGrid(512, 72, 32);
         Surveyor surveyor = SurveyorGameTest.Overworld.of(helper).surveyor(grid);
 
         CandidateSite site = RegionSearch.of(new Region(grid, 0, 0), surveyor, new ConstraintsAndScores(List.of(), List.of())).candidateSite().orElseThrow();
 
-        helper.assertValueEqual(site.pos().getX(), 72, "x");
-        helper.assertValueEqual(site.pos().getZ(), 72, "z");
+        helper.assertValueEqual(site.pos().getX(), 80, "x");
+        helper.assertValueEqual(site.pos().getZ(), 80, "z");
         helper.succeed();
     }
 }

@@ -42,9 +42,9 @@ export function candidateSiteDetails(search: RegionSearch): HTMLElement {
 }
 
 function sightingRecord(judged: JudgedSighting | undefined) {
-	if (!judged) return 'No coarse Sighting here: this is inside the Region Margin.'
+	if (!judged) return 'No Sighting here: this is inside the Region Margin.'
 	const { sighting } = judged
-	const parts = [`Coarse Sighting at (${sighting.x}, ${sighting.z}): ${verdictText(judged.ruledOutBy)}, Estimate ${rounded(judged.estimate)}, ${judged.refined ? 'refined' : 'not refined'}.`]
+	const parts = [`Sighting at (${sighting.x}, ${sighting.z}): ${verdictText(judged.ruledOutBy)}.`]
 	if (sighting.biomeTie) parts.push(` ${BIOME_TIE_TEXT}.`)
 	return parts.join('')
 }
@@ -52,7 +52,7 @@ function sightingRecord(judged: JudgedSighting | undefined) {
 function surveyRecord(judged: JudgedSurvey | undefined) {
 	if (!judged) return 'The search never Surveyed here.'
 	const { survey } = judged
-	const parts = [`Fine Survey at (${survey.sighting.x}, ${survey.sighting.z}): ${verdictText(judged.ruledOutBy)}, Site Score ${judged.siteScore}.`]
+	const parts = [`Survey at (${survey.sighting.x}, ${survey.sighting.z}): ${verdictText(judged.ruledOutBy)}, Site Score ${judged.siteScore}.`]
 	if (survey.biomeTie) parts.push(` ${BIOME_TIE_TEXT}.`)
 	return parts.join('')
 }

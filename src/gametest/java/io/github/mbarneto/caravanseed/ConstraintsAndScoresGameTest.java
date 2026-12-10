@@ -23,7 +23,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ConstraintsAndScoresGameTest {
     private static final int SEA_LEVEL = 63;
-    private static final RegionGrid GRID = new RegionGrid(512, 4, 64, 32, 4);
+    private static final RegionGrid GRID = new RegionGrid(512, 64, 32);
     private static final Surroundings NOWHERE = new Surroundings() {
         @Override
         public int groundHeight(int x, int z) {
@@ -168,15 +168,12 @@ public final class ConstraintsAndScoresGameTest {
                 Map.of(
                         "not_ocean", "{\"type\": \"surface_biome\", \"not_in\": \"#minecraft:is_ocean\"}",
                         "lush_caves", "{\"type\": \"biome_beneath\", \"in\": \"minecraft:lush_caves\"}"),
-                Map.of(
-                        "likes_plains", "{\"type\": \"surface_biome\", \"biomes\": \"minecraft:plains\", \"weight\": 2.5}",
-                        "higher", "{\"type\": \"ground_height\", \"from\": 0, \"to\": 40, \"weight\": 1}"));
+                Map.of());
         Sighting plains = survey(helper, Biomes.PLAINS, SEA_LEVEL + 10).sighting();
 
         helper.assertTrue(data.passes(plains), "plains passes, the biome_beneath Constraint waiting for a Survey");
         helper.assertFalse(data.passes(new Survey(plains, List.of(), false)), "the Survey of the same location fails biome_beneath");
         helper.assertFalse(data.passes(survey(helper, Biomes.DEEP_OCEAN, SEA_LEVEL + 10).sighting()), "an ocean fails");
-        helper.assertValueEqual(data.estimate(plains), 2.75, "Estimate");
         helper.succeed();
     }
 
@@ -234,7 +231,6 @@ public final class ConstraintsAndScoresGameTest {
         helper.assertFalse(data.passes(survey(helper, Biomes.WARM_OCEAN, SEA_LEVEL + 1)), "an ocean fails");
         helper.assertFalse(data.passes(survey(helper, Biomes.FROZEN_RIVER, SEA_LEVEL + 1)), "a river fails");
         helper.assertFalse(data.passes(survey(helper, Biomes.PLAINS, SEA_LEVEL)), "ground at sea level fails");
-        helper.assertValueEqual(data.estimate(survey(helper, 256, 256).sighting()), 1.5, "region_centre and plains at the centre");
         helper.assertValueEqual(data.scores().size(), 5, "Scores");
         helper.succeed();
     }

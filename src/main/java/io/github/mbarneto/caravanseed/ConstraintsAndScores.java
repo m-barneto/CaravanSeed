@@ -68,17 +68,6 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
         return constraints.stream().filter(c -> c instanceof Constraint.JudgesSighting j && !j.test(sighting)).findFirst();
     }
 
-    /** The weighted sum of every Score that can judge a Sighting; never a Candidate Site's Site Score. */
-    public double estimate(Sighting sighting) {
-        double estimate = 0;
-        for (Score score : scores) {
-            if (score instanceof Score.JudgesSighting judge) {
-                estimate += judge.weight() * judge.value(sighting);
-            }
-        }
-        return estimate;
-    }
-
     /** Fails on any invalid entry; an entry with {@code "enabled": false} is left out. Entries keep the maps' order. */
     static ConstraintsAndScores parse(
             Map<ResourceLocation, JsonElement> constraints,

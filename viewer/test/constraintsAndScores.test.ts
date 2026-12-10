@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import type { EntryKind } from '../src/constraintsAndScores.js'
-import { constraintVerdicts, ENTRY_TYPES, entryOfType, estimate, parseConstraintsAndScores, ruledOutBySighting, scoreTerms, siteScore } from '../src/constraintsAndScores.js'
+import { constraintVerdicts, ENTRY_TYPES, entryOfType, parseConstraintsAndScores, ruledOutBySighting, scoreTerms, siteScore } from '../src/constraintsAndScores.js'
 import { InvalidFields } from '../src/invalidFields.js'
 import { createRegionGrid, regionAt } from '../src/regionGrid.js'
 import type { Sighting, Surroundings } from '../src/surveyor.js'
 
 const registry = { biomes: ['minecraft:ocean', 'minecraft:plains'], tags: { 'minecraft:is_ocean': ['minecraft:ocean'] } }
 const deep = { type: 'ground_height', min: 0 }
-const grid = createRegionGrid({ size: 512, fineSpacing: 4, margin: 64, coarseSpacing: 32, refinedCells: 4 })
+const grid = createRegionGrid({ size: 512, margin: 64, coarseSpacing: 32 })
 const nowhere: Surroundings = {
 	groundHeight: () => { throw new Error('Not read') },
 	biomeAt: () => { throw new Error('Not read') },
@@ -98,14 +98,6 @@ describe('Scores that read the surroundings', () => {
 		expect(siteScore(data, survey, surroundings(() => 70))).toBe(1)
 		expect(siteScore(data, survey, surroundings((x, z) => x === 16 && z === -16 ? 72 : x === -16 && z === 0 ? 68 : 70))).toBe(0.5)
 		expect(siteScore(data, survey, surroundings((x, z) => x === 0 && z === 16 ? 90 : 70))).toBe(0)
-	})
-
-	test('neither counts in the Estimate', () => {
-		const data = parseConstraintsAndScores({}, {
-			'x:a': { type: 'water_distance', biomes: '#is_ocean', max_distance: 128, weight: 1 },
-			'x:b': { type: 'flat_ground', radius: 16, tolerance: 8, weight: 1 },
-		}, registry)
-		expect(estimate(data, survey.sighting)).toBe(0)
 	})
 })
 

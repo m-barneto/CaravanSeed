@@ -17,12 +17,12 @@ export type LayeredConstraintsAndScores = { base: ConstraintsAndScoresBase, pack
 
 export type Settings = { tectonic: TectonicConfig, regionGrid: RegionGrid, constraintsAndScores: LayeredConstraintsAndScores }
 
-export const DEFAULT_REGION_GRID: RegionGrid = { size: 512, fineSpacing: 4, margin: 64, coarseSpacing: 32, refinedCells: 4 }
+export const DEFAULT_REGION_GRID: RegionGrid = { size: 512, margin: 64, coarseSpacing: 32 }
 
 export const DEFAULT_SETTINGS: Settings = { tectonic: DEFAULT_TECTONIC_CONFIG, regionGrid: DEFAULT_REGION_GRID, constraintsAndScores: { base: 'mod', packs: { constraints: {}, scores: {} } } }
 
 // The names caravanseed-server.toml gives the RegionGrid's values.
-export const REGION_GRID_KEYS = { size: 'region_size', fineSpacing: 'fine_spacing', margin: 'region_margin', coarseSpacing: 'coarse_spacing', refinedCells: 'refined_cells' } as const
+export const REGION_GRID_KEYS = { size: 'region_size', margin: 'region_margin', coarseSpacing: 'coarse_spacing' } as const
 
 const VIEW_PARAMS = ['seed', 'x', 'z', 'zoom']
 const BASE_PARAM = 'cs_base'

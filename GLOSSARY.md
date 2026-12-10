@@ -18,16 +18,12 @@ A fixed square cell of the world grid; each Region holds at most one Candidate S
 **Region Margin**:
 The strip along a Region's edge, of configurable width, where no Candidate Site may lie, so Candidate Sites in neighbouring Regions are kept apart.
 
-**Fine Spacing**:
-The distance, in blocks, between the locations where a Region's search takes a full Survey; set per world.
-_Avoid_: Step, resolution
-
 **Coarse Spacing**:
-The width, in blocks, of the square cells a Region's search first takes one Sighting in, at each cell's centre, before refining only the most promising cells at Fine Spacing; set per world.
+The width, in blocks, of the square cells a Region's search takes one Sighting in, at each cell's centre, followed by a full Survey there if the Sighting passes; set per world.
 _Avoid_: Coarse step, sample spacing
 
 **Candidate Site**:
-The location with the highest Site Score found in a Region, outside its Region Margin, that passes every Constraint and has no Biome Tie, determined by the world seed, the Region, and the Constraints and Scores in force. Areas the search judges unpromising are never refined, so a better location can exist in the Region and go unfound.
+The location with the highest Site Score found in a Region, outside its Region Margin, that passes every Constraint and has no Biome Tie, determined by the world seed, the Region, and the Constraints and Scores in force. Only cell centres are judged, so a better location can exist between them and go unfound.
 _Avoid_: Potential spawn, seed point
 
 **Claimed**:
@@ -64,16 +60,12 @@ _Avoid_: Filter
 One weighted measure, from 0 to 1, of how desirable a location is as a Start Site, judged from that location's Survey and, for some kinds, its Surroundings.
 
 **Surroundings**:
-What the world's own generation would produce around a location (ground heights and biomes at other points), read by Scores that judge more than the location itself, such as nearness to water or flatness. Never read for a Sighting, so such Scores never count in the Estimate.
+What the world's own generation would produce around a location (ground heights and biomes at other points), read by Scores that judge more than the location itself, such as nearness to water or flatness. Never read for a Sighting.
 _Avoid_: Neighbourhood, area
 
 **Site Score**:
 The weighted sum of every Score at a location, used to rank locations that pass every Constraint.
 _Avoid_: Total score, fitness
-
-**Estimate**:
-The part of the Site Score that a Sighting can judge, used only to choose where to Survey; never a Candidate Site's Site Score.
-_Avoid_: Coarse score
 
 **Built-in Constraints and Scores**:
 The Constraints and Scores the mod ships with, in force in every world unless a Datapack replaces or turns them off.
@@ -91,7 +83,7 @@ _Avoid_: Preview, world map
 The tool, available to modpack admins, that shows the Site Map for any seed and lets them inspect any location's Survey, Constraint verdicts and Scores.
 
 **Region Search**:
-The record of how one Region's Candidate Site was chosen: every Sighting and Survey taken, which Constraint ruled each out, each Estimate and Site Score, and which coarse cells were refined.
+The record of how one Region's Candidate Site was chosen: every Sighting and Survey taken, which Constraint ruled each out, and each Site Score.
 _Avoid_: Trace, debug info, search log
 
 **Active Civilization**:

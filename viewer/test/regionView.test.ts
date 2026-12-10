@@ -4,7 +4,7 @@ import type { RegionSearch } from '../src/regionSearch.js'
 import { recordsAt, regionsOnScreen } from '../src/regionView.js'
 import type { Sighting } from '../src/surveyor.js'
 
-const grid = createRegionGrid({ size: 512, fineSpacing: 4, margin: 64, coarseSpacing: 32, refinedCells: 4 })
+const grid = createRegionGrid({ size: 512, margin: 64, coarseSpacing: 32 })
 
 describe('regionsOnScreen', () => {
 	const screen = { minX: -600, minZ: -100, maxX: 400, maxZ: 512 }
@@ -24,14 +24,14 @@ describe('recordsAt', () => {
 	const sighting = (x: number, z: number): Sighting => ({ region, x, z, groundHeight: 70, seaLevel: 63, surfaceBiome: 'minecraft:plains', biomeTie: false })
 	const search: RegionSearch = {
 		region,
-		sightings: [{ sighting: sighting(80, 80), ruledOutBy: null, estimate: 1, refined: true }],
-		surveys: [{ survey: { sighting: sighting(68, 92), beneath: [], biomeTie: false }, ruledOutBy: null, siteScore: 1 }],
+		sightings: [{ sighting: sighting(80, 80), ruledOutBy: null }, { sighting: sighting(112, 80), ruledOutBy: 'x:a' }],
+		surveys: [{ survey: { sighting: sighting(80, 80), beneath: [], biomeTie: false }, ruledOutBy: null, siteScore: 1 }],
 		candidateSite: null,
 	}
 
-	test('finds the coarse Sighting whose cell holds the block and the fine Survey whose square holds it', () => {
-		expect(recordsAt(search, 71, 95)).toEqual({ sighting: search.sightings[0], survey: search.surveys[0] })
-		expect(recordsAt(search, 72, 95)).toEqual({ sighting: search.sightings[0], survey: undefined })
-		expect(recordsAt(search, 96, 64)).toEqual({ sighting: undefined, survey: undefined })
+	test('finds the Sighting and the Survey whose cell holds the block', () => {
+		expect(recordsAt(search, 64, 95)).toEqual({ sighting: search.sightings[0], survey: search.surveys[0] })
+		expect(recordsAt(search, 96, 64)).toEqual({ sighting: search.sightings[1], survey: undefined })
+		expect(recordsAt(search, 128, 64)).toEqual({ sighting: undefined, survey: undefined })
 	})
 })

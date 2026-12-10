@@ -14,7 +14,7 @@ const variantTectonic = parseTectonicConfig(readFileSync(join(FIXTURES, 'tectoni
 
 const changed: Settings = {
 	tectonic: withTectonicSetting(variantTectonic, 'caves.cheese_enabled', false),
-	regionGrid: { size: 256, fineSpacing: 8, margin: 16, coarseSpacing: 64, refinedCells: 2 },
+	regionGrid: { size: 256, margin: 16, coarseSpacing: 64 },
 	constraintsAndScores: {
 		base: 'fixtures',
 		packs: {
@@ -74,7 +74,7 @@ describe('settings in the URL', () => {
 
 	test('changed settings survive a round trip with either base, keeping only what differs', () => {
 		const search = formatSettings(changed)
-		expect(search).toMatch(/^cs_base=fixtures&biomes\.temperature_scale=0\.5&caves\.cheese_enabled=false&continents\.ocean_offset=-0\.4&region_size=256&fine_spacing=8&region_margin=16&coarse_spacing=64&refined_cells=2&cs_packs=[\w-]+$/)
+		expect(search).toMatch(/^cs_base=fixtures&biomes\.temperature_scale=0\.5&caves\.cheese_enabled=false&continents\.ocean_offset=-0\.4&region_size=256&region_margin=16&coarse_spacing=64&cs_packs=[\w-]+$/)
 		expect(parseSettings(`?seed=5&${search}`)).toEqual(changed)
 		const onMod: Settings = { ...changed, constraintsAndScores: { ...changed.constraintsAndScores, base: 'mod' } }
 		expect(parseSettings(`?seed=5&${formatSettings(onMod)}`)).toEqual(onMod)
@@ -119,7 +119,7 @@ describe('cache keys', () => {
 	})
 
 	test('change the Region Search key, but not the world key, with the RegionGrid and the Constraints and Scores', () => {
-		const grid = key({ ...DEFAULT_SETTINGS, regionGrid: { ...DEFAULT_SETTINGS.regionGrid, refinedCells: 5 } })
+		const grid = key({ ...DEFAULT_SETTINGS, regionGrid: { ...DEFAULT_SETTINGS.regionGrid, coarseSpacing: 16 } })
 		const data = key({ ...DEFAULT_SETTINGS, constraintsAndScores: changed.constraintsAndScores })
 		const base = key({ ...DEFAULT_SETTINGS, constraintsAndScores: { ...DEFAULT_SETTINGS.constraintsAndScores, base: 'fixtures' } })
 		expect([grid.world, data.world, base.world]).toEqual([defaults.world, defaults.world, defaults.world])

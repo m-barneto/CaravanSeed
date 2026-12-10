@@ -50,14 +50,6 @@ export function sumOfTerms(terms: ScoreTerm[]): number {
 	return sum
 }
 
-export function estimate(data: ConstraintsAndScores, sighting: Sighting): number {
-	let estimate = 0
-	for (const score of data.scores) {
-		if (score.judgesSighting) estimate += score.weight * score.value(sighting)
-	}
-	return estimate
-}
-
 const INT_MIN = -(2 ** 31)
 const INT_MAX = 2 ** 31 - 1
 

@@ -43,13 +43,14 @@ neoForge {
             sourceSet = sourceSets.gametest
             systemProperty 'caravanseed.fixtures', file('fixtures/tectonic-default').absolutePath
         }
-        // The game tests again, under the non-default Tectonic settings in each fixtures/tectonic-<name>/tectonic.json.
+        // The world-gen fixture test again, under the non-default Tectonic settings in each fixtures/tectonic-<name>/tectonic.json.
         tectonicFixtureSettings.each { name ->
             create(tectonicGameTestServer(name)) {
                 type = 'gameTestServer'
                 sourceSet = sourceSets.gametest
                 gameDirectory = file("run/tectonic-${name}")
                 systemProperty 'caravanseed.fixtures', file("fixtures/tectonic-${name}").absolutePath
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'caravanseed'
             }
         }
     }

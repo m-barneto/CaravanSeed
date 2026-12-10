@@ -15,7 +15,7 @@ const FIXTURES = join(import.meta.dirname, '../../fixtures')
 
 type RecordedSighting = { x: number, z: number, ground: number, biome: string, biome_tie: boolean }
 type RecordedSurvey = RecordedSighting & { beneath: { biome: string, highest_y: number }[] }
-type RecordedGrid = { size: number, fine_spacing: number, margin: number, coarse_spacing: number, refined_cells: number }
+type RecordedGrid = { size: number, margin: number, coarse_spacing: number }
 type RecordedRegionSearch = { grid: RecordedGrid, region: [number, number], sightings: RecordedSighting[], surveys: RecordedSurvey[], candidate_site: unknown }
 type Fixture = { seed: string, sea_level: number, region_searches: RecordedRegionSearch[] }
 
@@ -40,8 +40,8 @@ function worldOf(settings: string, fixture: Fixture): World {
 	return createWorld(datapacks, config, BigInt(fixture.seed), readJson(join(dir, 'overworld_biome_table.json')).entries)
 }
 
-function gridOf({ size, fine_spacing, margin, coarse_spacing, refined_cells }: RecordedGrid) {
-	return createRegionGrid({ size, fineSpacing: fine_spacing, margin, coarseSpacing: coarse_spacing, refinedCells: refined_cells })
+function gridOf({ size, margin, coarse_spacing }: RecordedGrid) {
+	return createRegionGrid({ size, margin, coarseSpacing: coarse_spacing })
 }
 
 // Replays the recorded Sightings and Surveys; Scores read the surroundings from world.
@@ -71,7 +71,7 @@ function fixtureJson(search: RegionSearch, recordedGrid: RecordedGrid) {
 	return {
 		grid: recordedGrid,
 		region: [search.region.x, search.region.z],
-		sightings: search.sightings.map(j => ({ ...sightingJson(j.sighting, j.sighting.biomeTie), ruled_out_by: j.ruledOutBy, estimate: j.estimate, refined: j.refined })),
+		sightings: search.sightings.map(j => ({ ...sightingJson(j.sighting, j.sighting.biomeTie), ruled_out_by: j.ruledOutBy })),
 		surveys: search.surveys.map(j => ({
 			...sightingJson(j.survey.sighting, j.survey.biomeTie),
 			beneath: j.survey.beneath.map(b => ({ biome: b.biome, highest_y: b.highestY })),
@@ -86,15 +86,15 @@ function reversed(entries: Record<string, unknown>) {
 	return Object.fromEntries(Object.entries(entries).reverse())
 }
 
-describe.each(['tectonic-default', 'tectonic-variant'])('%s', settings => {
-	const dir = join(FIXTURES, settings)
+describe('tectonic-default', () => {
+	const dir = join(FIXTURES, 'tectonic-default')
 	const registry: BiomeRegistry = readJson(join(dir, 'biomes.json'))
 	const { constraints, scores } = readJson(join(dir, 'constraints_and_scores.json'))
 	const data = parseConstraintsAndScores(reversed(constraints), reversed(scores), registry)
-	const fixtures: [string, Fixture][] = readdirSync(dir).filter(f => f.startsWith('seed_')).map(f => [f, readJson(join(dir, f))])
+	const fixtures: [string, Fixture][] = readdirSync(dir).filter(f => f.startsWith('region_searches_seed_')).map(f => [f, readJson(join(dir, f))])
 
 	test.each(fixtures)('Region Searches of %s', (_, fixture) => {
-		const world = worldOf(settings, fixture)
+		const world = worldOf('tectonic-default', fixture)
 		for (const recording of fixture.region_searches) {
 			const region = { grid: gridOf(recording.grid), x: recording.region[0], z: recording.region[1] }
 			const search = searchRegion(region, replayingSurveyor(recording, fixture.sea_level, world), data)
@@ -107,7 +107,7 @@ describe('a corrupted recording', () => {
 	const dir = join(FIXTURES, 'tectonic-default')
 	const { constraints, scores } = readJson(join(dir, 'constraints_and_scores.json'))
 	const data = parseConstraintsAndScores(constraints, scores, readJson(join(dir, 'biomes.json')))
-	const fixture: Fixture = readJson(join(dir, 'seed_0.json'))
+	const fixture: Fixture = readJson(join(dir, 'region_searches_seed_0.json'))
 	const recording = fixture.region_searches.find(r => r.candidate_site !== null)!
 	const region = { grid: gridOf(recording.grid), x: recording.region[0], z: recording.region[1] }
 	const world = worldOf('tectonic-default', fixture)

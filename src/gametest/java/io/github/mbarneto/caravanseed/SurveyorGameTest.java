@@ -62,7 +62,7 @@ public final class SurveyorGameTest {
                 .getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD)
                 .parameters()
                 .values();
-        Surveyor surveyor = overworld.surveyor(new RegionGrid(512, 4, 64, 32, 4));
+        Surveyor surveyor = overworld.surveyor(new RegionGrid(512, 64, 32));
 
         for (int i = 0; i < 4; i++) {
             for (int j = 0; j < 4; j++) {

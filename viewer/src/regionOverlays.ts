@@ -16,7 +16,6 @@ export type SearchSettings = { key: string, world: WorldRequest, search: SearchS
 
 const BIOME_TIE_COLOUR = '#00ffff'
 const RULED_OUT_COLOUR = '#e8392f'
-const REFINED_CELL_COLOUR = '#ffeb3b'
 const REGION_COLOUR = '#ffffff'
 const VIRIDIS: [number, number, number][] = [[68, 1, 84], [33, 145, 140], [253, 231, 37]]
 const CACHED_SETTINGS = 8
@@ -53,12 +52,10 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, showStatus: (tex
 		const swatch = (colour: string, label: string) => `<div><i style="background:${colour}"></i>${label}</div>`
 		const element = L.DomUtil.create('div', 'legend')
 		element.innerHTML = [
-			swatch(heatColour(1), 'passes, high Estimate or Site Score'),
-			swatch(heatColour(0), 'passes, low Estimate or Site Score'),
+			swatch(heatColour(1), 'passes, high Site Score'),
+			swatch(heatColour(0), 'passes, low Site Score'),
 			swatch(RULED_OUT_COLOUR, 'ruled out by a Constraint'),
 			swatch(BIOME_TIE_COLOUR, 'Biome Tie'),
-			`<div><i style="border:2px solid ${REFINED_CELL_COLOUR}"></i>refined cell</div>`,
-			'<div>faint squares: coarse Sightings; solid: fine Surveys</div>',
 		].join('')
 		return element
 	}
@@ -78,18 +75,16 @@ export function addRegionOverlays(map: L.Map, pool: SearchPool, showStatus: (tex
 		biomeTie ? BIOME_TIE_COLOUR : ruledOutBy !== null ? RULED_OUT_COLOUR : heatColour((score - lowestSiteScore) / (highestSiteScore - lowestSiteScore))
 
 	function draw(key: string, search: RegionSearch) {
-		const { coarseSpacing, fineSpacing } = search.region.grid
+		const { coarseSpacing } = search.region.grid
 		const half = coarseSpacing / 2
-		const shape = { renderer, interactive: false }
+		const shape = { renderer, interactive: false, stroke: false, fillOpacity: 0.7 }
 		const searchShapes = L.layerGroup()
-		for (const { sighting, ruledOutBy, estimate } of search.sightings) {
-			L.rectangle(blockSquare(sighting.x - half, sighting.z - half, coarseSpacing), { ...shape, stroke: false, fillColor: colourOf(ruledOutBy, sighting.biomeTie, estimate), fillOpacity: 0.55 }).addTo(searchShapes)
+		for (const { sighting, ruledOutBy } of search.sightings) {
+			if (ruledOutBy === null && !sighting.biomeTie) continue
+			L.rectangle(blockSquare(sighting.x - half, sighting.z - half, coarseSpacing), { ...shape, fillColor: sighting.biomeTie ? BIOME_TIE_COLOUR : RULED_OUT_COLOUR }).addTo(searchShapes)
 		}
 		for (const { survey, ruledOutBy, siteScore } of search.surveys) {
-			L.rectangle(blockSquare(survey.sighting.x, survey.sighting.z, fineSpacing), { ...shape, stroke: false, fillColor: colourOf(ruledOutBy, survey.biomeTie, siteScore), fillOpacity: 0.9 }).addTo(searchShapes)
-		}
-		for (const { sighting } of search.sightings.filter(j => j.refined)) {
-			L.rectangle(blockSquare(sighting.x - half, sighting.z - half, coarseSpacing), { ...shape, fill: false, color: REFINED_CELL_COLOUR, weight: 1.5 }).addTo(searchShapes)
+			L.rectangle(blockSquare(survey.sighting.x - half, survey.sighting.z - half, coarseSpacing), { ...shape, fillColor: colourOf(ruledOutBy, survey.biomeTie, siteScore) }).addTo(searchShapes)
 		}
 		const layers: L.Layer[] = [searchShapes.addTo(regionSearchesLayer)]
 		const site = search.candidateSite

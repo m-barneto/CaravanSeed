@@ -1,11 +1,11 @@
 import type { ConstraintsAndScores } from './constraintsAndScores.js'
 import type { ScoreTerm } from './constraintsAndScores.js'
-import { estimate, ruledOutBy, ruledOutBySighting, scoreTerms, siteScore } from './constraintsAndScores.js'
+import { ruledOutBy, ruledOutBySighting, scoreTerms, siteScore } from './constraintsAndScores.js'
 import type { Region, RegionGrid } from './regionGrid.js'
 import { minBlockX, minBlockZ } from './regionGrid.js'
 import type { Sighting, Survey, Surveyor } from './surveyor.js'
 
-export type JudgedSighting = { sighting: Sighting, ruledOutBy: string | null, estimate: number, refined: boolean }
+export type JudgedSighting = { sighting: Sighting, ruledOutBy: string | null }
 
 export type JudgedSurvey = { survey: Survey, ruledOutBy: string | null, siteScore: number }
 
@@ -22,29 +22,16 @@ export function searchRegion(region: Region, surveyor: Surveyor, data: Constrain
 		for (let dz = half; dz < grid.size; dz += grid.coarseSpacing) {
 			if (outsideMargin(grid, dx) && outsideMargin(grid, dz)) {
 				const sighting = surveyor.sight(minBlockX(region) + dx, minBlockZ(region) + dz)
-				judged.push({ sighting, ruledOutBy: ruledOutBySighting(data, sighting), estimate: estimate(data, sighting), refined: false })
+				judged.push({ sighting, ruledOutBy: ruledOutBySighting(data, sighting) })
 			}
 		}
 	}
-	const refined = judged
+	const surveys: JudgedSurvey[] = judged
 		.filter(j => j.ruledOutBy === null && !j.sighting.biomeTie)
-		.sort((a, b) => compareNumbers(b.estimate, a.estimate) || a.sighting.x - b.sighting.x || a.sighting.z - b.sighting.z)
-		.slice(0, grid.refinedCells)
-
-	const surveys: JudgedSurvey[] = []
-	for (const top of refined) {
-		top.refined = true
-		const cellX = top.sighting.x - half - minBlockX(region)
-		const cellZ = top.sighting.z - half - minBlockZ(region)
-		for (let dx = cellX; dx < cellX + grid.coarseSpacing; dx += grid.fineSpacing) {
-			for (let dz = cellZ; dz < cellZ + grid.coarseSpacing; dz += grid.fineSpacing) {
-				if (outsideMargin(grid, dx) && outsideMargin(grid, dz)) {
-					const survey = surveyor.survey(minBlockX(region) + dx, minBlockZ(region) + dz)
-					surveys.push({ survey, ruledOutBy: ruledOutBy(data, survey), siteScore: siteScore(data, survey, surveyor) })
-				}
-			}
-		}
-	}
+		.map(({ sighting }) => {
+			const survey = surveyor.survey(sighting.x, sighting.z)
+			return { survey, ruledOutBy: ruledOutBy(data, survey), siteScore: siteScore(data, survey, surveyor) }
+		})
 	let best: JudgedSurvey | null = null
 	for (const judgedSurvey of surveys) {
 		if (judgedSurvey.ruledOutBy !== null || judgedSurvey.survey.biomeTie) continue
