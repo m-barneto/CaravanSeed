@@ -53,7 +53,9 @@ public sealed interface Score {
         public double value(Sighting sighting) {
             Region region = sighting.region();
             int half = region.grid().size() / 2;
-            double distance = Math.hypot(sighting.x() - (region.minBlockX() + half), sighting.z() - (region.minBlockZ() + half));
+            double dx = sighting.x() - (region.minBlockX() + half);
+            double dz = sighting.z() - (region.minBlockZ() + half);
+            double distance = Math.sqrt(dx * dx + dz * dz);
             return Mth.clamp(1 - distance / (half - region.grid().margin()), 0, 1);
         }
     }

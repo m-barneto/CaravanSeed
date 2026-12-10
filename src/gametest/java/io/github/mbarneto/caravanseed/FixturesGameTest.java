@@ -1,6 +1,7 @@
 package io.github.mbarneto.caravanseed;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
@@ -38,6 +39,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class FixturesGameTest {
     private static final Gson GSON = new Gson();
+    private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final List<Long> SEEDS = List.of(0L, 12345L, -4172144997902289642L);
     private static final List<RegionGrid> GRIDS = List.of(new RegionGrid(512, 4, 64, 32, 4), new RegionGrid(256, 8, 32, 32, 2));
     private static final int POINTS_ACROSS = 33;
@@ -59,10 +61,11 @@ public final class FixturesGameTest {
         Files.createDirectories(dir);
         Files.copy(FMLPaths.CONFIGDIR.get().resolve("tectonic.json"), dir.resolve("tectonic.json"), StandardCopyOption.REPLACE_EXISTING);
         write(dir.resolve("overworld_biome_table.json"), biomeTable(helper));
+        Registry<Biome> biomes = helper.getLevel().registryAccess().registryOrThrow(Registries.BIOME);
+        Files.writeString(dir.resolve("biomes.json"), PRETTY_GSON.toJson(biomesAndTags(biomes)) + "\n");
 
         Map<ResourceLocation, JsonElement> constraintFiles = fixtureFiles(CONSTRAINTS);
         Map<ResourceLocation, JsonElement> scoreFiles = fixtureFiles(SCORES);
-        Registry<Biome> biomes = helper.getLevel().registryAccess().registryOrThrow(Registries.BIOME);
         ConstraintsAndScores data = ConstraintsAndScores.parse(
                 constraintFiles, scoreFiles, biomes, biomes.getTagNames().map(TagKey::location).collect(Collectors.toSet()));
         List<ResourceLocation> constraintIds = List.copyOf(constraintFiles.keySet());
@@ -86,7 +89,7 @@ public final class FixturesGameTest {
                     Sighting sighting = surveyor.sight(first + i * POINT_SPACING, first + j * POINT_SPACING);
                     Climate.TargetPoint climate = sampler.sample(
                             QuartPos.fromBlock(sighting.x()), QuartPos.fromBlock(sighting.groundHeight()), QuartPos.fromBlock(sighting.z()));
-                    JsonObject point = sighting(sighting);
+                    JsonObject point = sighting(sighting, sighting.biomeTie());
                     point.add("climate", GSON.toJsonTree(new long[] {
                             climate.temperature(), climate.humidity(), climate.continentalness(),
                             climate.erosion(), climate.depth(), climate.weirdness()}));
@@ -158,7 +161,7 @@ public final class FixturesGameTest {
         json.add("region", GSON.toJsonTree(new int[] {search.region().x(), search.region().z()}));
         JsonArray sightings = new JsonArray();
         for (RegionSearch.JudgedSighting coarse : search.sightings()) {
-            JsonObject sighting = sighting(coarse.sighting());
+            JsonObject sighting = sighting(coarse.sighting(), coarse.sighting().biomeTie());
             sighting.add("ruled_out_by", ruledOutBy(coarse.ruledOutBy(), constraintIds, data));
             sighting.addProperty("estimate", coarse.estimate());
             sighting.addProperty("refined", coarse.refined());
@@ -167,7 +170,7 @@ public final class FixturesGameTest {
         json.add("sightings", sightings);
         JsonArray surveys = new JsonArray();
         for (RegionSearch.JudgedSurvey fine : search.surveys()) {
-            JsonObject survey = sighting(fine.survey().sighting());
+            JsonObject survey = sighting(fine.survey().sighting(), fine.survey().biomeTie());
             JsonArray beneath = new JsonArray();
             for (Survey.Beneath b : fine.survey().beneath()) {
                 JsonObject below = new JsonObject();
@@ -192,12 +195,24 @@ public final class FixturesGameTest {
         return json;
     }
 
-    private static JsonObject sighting(Sighting sighting) {
+    private static JsonObject sighting(Sighting sighting, boolean biomeTie) {
         JsonObject json = new JsonObject();
         json.addProperty("x", sighting.x());
         json.addProperty("z", sighting.z());
         json.addProperty("ground", sighting.groundHeight());
         json.addProperty("biome", sighting.surfaceBiome().getRegisteredName());
+        json.addProperty("biome_tie", biomeTie);
+        return json;
+    }
+
+    private static JsonObject biomesAndTags(Registry<Biome> biomes) {
+        JsonObject json = new JsonObject();
+        json.add("biomes", GSON.toJsonTree(biomes.keySet().stream().map(ResourceLocation::toString).sorted().toList()));
+        Map<String, List<String>> tags = new TreeMap<>();
+        biomes.getTags().forEach(tag -> tags.put(
+                tag.getFirst().location().toString(),
+                tag.getSecond().stream().map(Holder::getRegisteredName).sorted().toList()));
+        json.add("tags", GSON.toJsonTree(tags));
         return json;
     }
 

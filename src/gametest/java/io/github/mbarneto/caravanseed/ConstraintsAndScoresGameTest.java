@@ -127,7 +127,7 @@ public final class ConstraintsAndScoresGameTest {
         Sighting plains = survey(helper, Biomes.PLAINS, SEA_LEVEL + 10).sighting();
 
         helper.assertTrue(data.passes(plains), "plains passes, the biome_beneath Constraint waiting for a Survey");
-        helper.assertFalse(data.passes(new Survey(plains, List.of())), "the Survey of the same location fails biome_beneath");
+        helper.assertFalse(data.passes(new Survey(plains, List.of(), false)), "the Survey of the same location fails biome_beneath");
         helper.assertFalse(data.passes(survey(helper, Biomes.DEEP_OCEAN, SEA_LEVEL + 10).sighting()), "an ocean fails");
         helper.assertValueEqual(data.estimate(plains), 2.75, "Estimate");
         helper.succeed();
@@ -193,11 +193,11 @@ public final class ConstraintsAndScoresGameTest {
     }
 
     private static Survey survey(GameTestHelper helper, ResourceKey<Biome> surface, int groundHeight, Survey.Beneath... beneath) {
-        return new Survey(new Sighting(GRID.regionAt(0, 0), 0, 0, groundHeight, SEA_LEVEL, biome(helper, surface)), List.of(beneath));
+        return new Survey(new Sighting(GRID.regionAt(0, 0), 0, 0, groundHeight, SEA_LEVEL, biome(helper, surface), false), List.of(beneath), false);
     }
 
     private static Survey survey(GameTestHelper helper, int x, int z) {
-        return new Survey(new Sighting(GRID.regionAt(x, z), x, z, SEA_LEVEL + 1, SEA_LEVEL, biome(helper, Biomes.PLAINS)), List.of());
+        return new Survey(new Sighting(GRID.regionAt(x, z), x, z, SEA_LEVEL + 1, SEA_LEVEL, biome(helper, Biomes.PLAINS), false), List.of(), false);
     }
 
     private static Holder<Biome> biome(GameTestHelper helper, ResourceKey<Biome> key) {

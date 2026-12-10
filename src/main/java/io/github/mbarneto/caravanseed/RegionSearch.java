@@ -26,8 +26,9 @@ public record RegionSearch(Region region, List<JudgedSighting> sightings, List<J
     /**
      * Takes a Sighting at the centre of each coarse cell of {@code region} outside its Region Margin, then a
      * full Survey every fine-spacing step, outside the Region Margin, across the cells whose Sightings pass
-     * every Constraint that can judge them and have the highest Estimates. Keeps the highest Site Score that
-     * passes every Constraint. Ties, of Estimates and of Site Scores, go to the lowest x, then the lowest z.
+     * every Constraint that can judge them, have no Biome Tie and have the highest Estimates. Keeps the highest
+     * Site Score that passes every Constraint and has no Biome Tie. Ties, of Estimates and of Site Scores, go
+     * to the lowest x, then the lowest z.
      */
     public static RegionSearch of(Region region, Surveyor surveyor, ConstraintsAndScores data) {
         RegionGrid grid = region.grid();
@@ -41,7 +42,7 @@ public record RegionSearch(Region region, List<JudgedSighting> sightings, List<J
             }
         }
         List<Sighting> refined = sighted.stream()
-                .filter(data::passes)
+                .filter(s -> data.passes(s) && !s.biomeTie())
                 .sorted(Comparator.comparingDouble(data::estimate).reversed()
                         .thenComparingInt(Sighting::x)
                         .thenComparingInt(Sighting::z))
@@ -62,7 +63,7 @@ public record RegionSearch(Region region, List<JudgedSighting> sightings, List<J
             }
         }
         Optional<CandidateSite> candidateSite = surveys.stream()
-                .filter(f -> f.ruledOutBy().isEmpty())
+                .filter(f -> f.ruledOutBy().isEmpty() && !f.survey().biomeTie())
                 .map(f -> {
                     Sighting sighting = f.survey().sighting();
                     return new CandidateSite(region, new BlockPos(sighting.x(), sighting.groundHeight(), sighting.z()), f.siteScore());

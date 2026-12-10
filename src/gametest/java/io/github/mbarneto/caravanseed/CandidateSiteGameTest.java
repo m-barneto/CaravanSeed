@@ -90,7 +90,7 @@ public final class CandidateSiteGameTest {
 
         helper.assertValueEqual(site.pos().getX(), 252, "x");
         helper.assertValueEqual(site.pos().getZ(), 252, "z");
-        helper.assertValueEqual(site.siteScore(), 1 - Math.hypot(4, 4) / 192, "Site Score");
+        helper.assertValueEqual(site.siteScore(), 1 - Math.sqrt(32) / 192, "Site Score");
         helper.succeed();
     }
 
@@ -106,10 +106,10 @@ public final class CandidateSiteGameTest {
         helper.assertValueEqual(refined.size(), 1, "refined cells");
         helper.assertValueEqual(refined.getFirst().sighting().x(), 240, "refined cell x");
         helper.assertValueEqual(refined.getFirst().sighting().z(), 240, "refined cell z");
-        helper.assertValueEqual(refined.getFirst().estimate(), 1 - Math.hypot(16, 16) / 192, "Estimate");
+        helper.assertValueEqual(refined.getFirst().estimate(), 1 - Math.sqrt(512) / 192, "Estimate");
         helper.assertValueEqual(search.surveys().size(), 64, "Surveys across the refined cell");
         helper.assertTrue(search.surveys().stream().allMatch(s -> s.ruledOutBy().isEmpty()), "no Constraint rules a Survey out");
-        helper.assertValueEqual(search.surveys().getLast().siteScore(), 1 - Math.hypot(4, 4) / 192, "Site Score at 252, 252");
+        helper.assertValueEqual(search.surveys().getLast().siteScore(), 1 - Math.sqrt(32) / 192, "Site Score at 252, 252");
         helper.assertValueEqual(search.candidateSite().orElseThrow().pos().getX(), 252, "Candidate Site x");
         helper.succeed();
     }

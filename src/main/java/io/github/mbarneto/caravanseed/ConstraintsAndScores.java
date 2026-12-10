@@ -51,7 +51,11 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
     }
 
     public double siteScore(Survey survey) {
-        return scores.stream().mapToDouble(s -> s.weight() * s.value(survey)).sum();
+        double siteScore = 0;
+        for (Score score : scores) {
+            siteScore += score.weight() * score.value(survey);
+        }
+        return siteScore;
     }
 
     /** Whether {@code sighting} passes every Constraint that can judge a Sighting. */
@@ -66,7 +70,13 @@ public record ConstraintsAndScores(List<Constraint> constraints, List<Score> sco
 
     /** The weighted sum of every Score that can judge a Sighting; never a Candidate Site's Site Score. */
     public double estimate(Sighting sighting) {
-        return scores.stream().mapToDouble(s -> s instanceof Score.JudgesSighting j ? s.weight() * j.value(sighting) : 0).sum();
+        double estimate = 0;
+        for (Score score : scores) {
+            if (score instanceof Score.JudgesSighting judge) {
+                estimate += judge.weight() * judge.value(sighting);
+            }
+        }
+        return estimate;
     }
 
     /** Fails on any invalid entry; an entry with {@code "enabled": false} is left out. Entries keep the maps' order. */

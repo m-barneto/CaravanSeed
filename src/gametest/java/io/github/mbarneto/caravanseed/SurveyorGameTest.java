@@ -20,6 +20,7 @@ import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Climate;
+import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ProtoChunk;
@@ -107,7 +108,7 @@ public final class SurveyorGameTest {
     }
 
     /** The overworld a normal (Tectonic) world gets, built from the game test world's registries and a seed, by default its own. */
-    record Overworld(ChunkGenerator generator, RandomState randomState, LevelHeightAccessor heights) {
+    record Overworld(ChunkGenerator generator, Holder.Reference<MultiNoiseBiomeSourceParameterList> biomeTable, RandomState randomState, LevelHeightAccessor heights) {
         static Overworld of(GameTestHelper helper) {
             return of(helper, helper.getLevel().getSeed());
         }
@@ -124,11 +125,14 @@ public final class SurveyorGameTest {
                     ((NoiseBasedChunkGenerator) generator).generatorSettings().value(),
                     registries.lookupOrThrow(Registries.NOISE),
                     seed);
-            return new Overworld(generator, randomState, LevelHeightAccessor.create(type.minY(), type.height()));
+            Holder.Reference<MultiNoiseBiomeSourceParameterList> biomeTable = registries
+                    .registryOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST)
+                    .getHolderOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD);
+            return new Overworld(generator, biomeTable, randomState, LevelHeightAccessor.create(type.minY(), type.height()));
         }
 
         Surveyor surveyor(RegionGrid grid) {
-            return new Surveyor(generator, randomState, heights, grid);
+            return new Surveyor(generator, biomeTable, randomState, heights, grid);
         }
     }
 
