@@ -1,5 +1,6 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import type { FieldError, InvalidFields } from './invalidFields.js'
 import { LruMap } from './lru.js'
 import { addRegionOverlays, toLatLng } from './regionOverlays.js'
 import type { SearchPool, SearchSettings } from './regionOverlays.js'
@@ -29,6 +30,7 @@ type Shown = { seed: bigint, settings: Settings, search: SearchSettings }
 const mapElement = document.getElementById('map')!
 const statusElement = document.getElementById('status')!
 const inspectorElement = document.getElementById('inspector')!
+const inspectorContent = document.getElementById('inspector-content')!
 const settingsElement = document.getElementById('settings')!
 showMap().catch((error: unknown) => {
 	mapElement.className = 'error'
@@ -43,7 +45,7 @@ async function showMap() {
 	const tilePool = new WorkerPool<TileRequest, TilePixels>(() => startWorker(new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' }), worldgenJson), workerCount)
 	const searchPool: SearchPool = new WorkerPool(() => startWorker(new Worker(new URL('./searchWorker.ts', import.meta.url), { type: 'module' }), worldgenJson), workerCount)
 	const jobs = new WeakMap<HTMLElement, PoolJob<TilePixels>>()
-	const tiles = new LruMap<string, Uint8ClampedArray<ArrayBuffer>>(CACHED_TILES)
+	const tiles = new LruMap<string, TilePixels>(CACHED_TILES)
 	let tileWorld: WorldRequest | undefined
 
 	class BiomeLayer extends L.GridLayer {
@@ -52,7 +54,7 @@ async function showMap() {
 			canvas.width = canvas.height = TILE_SIZE
 			const world = tileWorld!
 			const key = `${world.key} ${coords.z} ${coords.x} ${coords.y}`
-			const paint = (pixels: Uint8ClampedArray<ArrayBuffer>) => canvas.getContext('2d')!.putImageData(new ImageData(pixels, TILE_SIZE, TILE_SIZE), 0, 0)
+			const paint = (tile: TilePixels) => canvas.getContext('2d')!.putImageData(new ImageData(map.hasLayer(heightmap) ? shaded(tile) : tile.pixels, TILE_SIZE, TILE_SIZE), 0, 0)
 			const cached = tiles.get(key)
 			if (cached) {
 				paint(cached)
@@ -63,9 +65,9 @@ async function showMap() {
 			const job = tilePool.run({ world, originX: coords.x * TILE_SIZE * blocksPerPixel, originZ: coords.y * TILE_SIZE * blocksPerPixel, blocksPerPixel, size: TILE_SIZE })
 			jobs.set(canvas, job)
 			job.promise.then(
-				({ pixels }) => {
-					tiles.set(key, pixels)
-					paint(pixels)
+				tile => {
+					tiles.set(key, tile)
+					paint(tile)
 					done(undefined, canvas)
 				},
 				error => done(error, canvas),
@@ -78,14 +80,20 @@ async function showMap() {
 	const biomeLayer = new BiomeLayer({ tileSize: TILE_SIZE, className: 'biome-tiles', minZoom: FARTHEST_ZOOM, maxNativeZoom: CLOSEST_TILE_ZOOM, maxZoom: CLOSEST_ZOOM })
 		.on('tileunload', (event: L.TileEvent) => jobs.get(event.tile)?.cancel())
 	const overlays = addRegionOverlays(map, searchPool, text => { statusElement.textContent = text })
+	const heightmap = L.layerGroup()
+	overlays.layers.addOverlay(heightmap, 'Heightmap')
+	map.on('overlayadd overlayremove', event => {
+		if (event.layer === heightmap) biomeLayer.redraw()
+	})
 	let shown: Shown | undefined
 	const inspector = inspectClickedBlocks(map, searchPool, () => shown, region => overlays.searchOf(region))
+	document.getElementById('inspector-close')!.onclick = () => inspector.clear()
 
-	const panel = createSettingsPanel(settingsElement, {
+	const panel = createSettingsPanel(settingsElement, worldgenData.biomeRegistry, {
 		onChange: (seedText, settings) => {
 			if (show(seedText, settings)) history.pushState(null, '', locationOf(shown!))
 		},
-		onError: showInvalid,
+		onError: message => showInvalid([{ field: null, message }]),
 	})
 
 	function show(seedText: string, settings: Settings) {
@@ -93,15 +101,20 @@ async function showMap() {
 		let valid: ReturnType<typeof validateSettings>
 		try {
 			seed = parseSeed(seedText)
+		} catch (error) {
+			showInvalid([{ field: 'seed', message: (error as Error).message }])
+			return false
+		}
+		try {
 			valid = validateSettings(settings, worldgenData.biomeRegistry)
 		} catch (error) {
-			showInvalid((error as Error).message)
+			showInvalid((error as InvalidFields).errors)
 			return false
 		}
 		const world: WorldRequest = { key: worldKey(seed, settings.tectonic), seed: seed.toString(), tectonic: settings.tectonic }
 		const search = { key: searchKey(seed, settings), regionGrid: valid.regionGrid, constraintsAndScores: constraintsAndScoresInForce(settings.constraintsAndScores) }
 		shown = { seed, settings, search: { key: search.key, world, search, data: valid.constraintsAndScores } }
-		panel.showErrors(null)
+		panel.showErrors([])
 		if (tileWorld?.key !== world.key) {
 			tileWorld = world
 			biomeLayer.redraw()
@@ -111,13 +124,13 @@ async function showMap() {
 		return true
 	}
 
-	function showInvalid(message: string) {
+	function showInvalid(errors: FieldError[]) {
 		shown = undefined
 		biomeLayer.remove()
 		overlays.show(undefined)
 		inspector.clear()
-		panel.showErrors(message)
-		statusElement.textContent = `Nothing is drawn until the settings are fixed: ${message}`
+		panel.showErrors(errors)
+		statusElement.textContent = `Nothing is drawn until the settings are fixed: ${errors.map(error => error.message).join('; ')}`
 	}
 
 	function locationOf({ seed, settings }: Shown) {
@@ -137,7 +150,7 @@ async function showMap() {
 			settings = parseSettings(location.search)
 		} catch (error) {
 			panel.show(view.seed.toString(), DEFAULT_SETTINGS)
-			showInvalid((error as Error).message)
+			showInvalid([{ field: null, message: (error as Error).message }])
 			return
 		}
 		panel.show(view.seed.toString(), settings)
@@ -149,6 +162,15 @@ async function showMap() {
 	})
 	window.addEventListener('popstate', showLocation)
 	showLocation()
+}
+
+function shaded({ pixels, shade }: TilePixels) {
+	const result = new Uint8ClampedArray(pixels.length)
+	for (let i = 0; i < shade.length; i++) {
+		for (let channel = 0; channel < 3; channel++) result[i * 4 + channel] = pixels[i * 4 + channel] * shade[i] / 128
+		result[i * 4 + 3] = 255
+	}
+	return result
 }
 
 // Each worker takes the worldgen data as its first message, so the page downloads it once.
@@ -169,12 +191,12 @@ function inspectClickedBlocks(map: L.Map, pool: SearchPool, current: () => Shown
 		const click = ++latestClick
 		marker.setLatLng(toLatLng(x + 0.5, z + 0.5)).addTo(map)
 		inspectorElement.hidden = false
-		inspectorElement.replaceChildren(`Surveying block (${x}, ${z}) at its ground height…`)
+		inspectorContent.replaceChildren(`Surveying block (${x}, ${z}) at its ground height…`)
 		pool.run({ kind: 'survey', world, search, x, z }, { urgent: true }).promise.then(result => {
 			if (!('survey' in result)) throw new Error(`Expected a Survey of block (${x}, ${z})`)
-			if (click === latestClick && current() === shown) inspectorElement.replaceChildren(...inspectorDetails(result.survey, data, searchOf(regionAt(search.regionGrid, x, z))))
+			if (click === latestClick && current() === shown) inspectorContent.replaceChildren(...inspectorDetails(result.survey, data, searchOf(regionAt(search.regionGrid, x, z))))
 		}).catch((error: unknown) => {
-			if (click === latestClick) inspectorElement.replaceChildren(`Could not Survey block (${x}, ${z}): ${error}`)
+			if (click === latestClick) inspectorContent.replaceChildren(`Could not Survey block (${x}, ${z}): ${error}`)
 		})
 	})
 	return {

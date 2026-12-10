@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { constraintVerdicts, parseConstraintsAndScores, ruledOutBySighting, scoreTerms, siteScore } from '../src/constraintsAndScores.js'
+import type { EntryKind } from '../src/constraintsAndScores.js'
+import { constraintVerdicts, ENTRY_TYPES, entryOfType, parseConstraintsAndScores, ruledOutBySighting, scoreTerms, siteScore } from '../src/constraintsAndScores.js'
+import { InvalidFields } from '../src/invalidFields.js'
 import { createRegionGrid, regionAt } from '../src/regionGrid.js'
 import type { Sighting } from '../src/surveyor.js'
 
@@ -54,5 +56,34 @@ describe('the per-Score breakdown and Constraint verdicts', () => {
 
 	test('judges every Constraint, not only the first that fails', () => {
 		expect(constraintVerdicts(data, survey)).toEqual([{ id: 'x:deep', passed: false }, { id: 'x:no_ocean_beneath', passed: true }, { id: 'x:not_ocean', passed: false }])
+	})
+})
+
+test('names every invalid entry by its kind and key as written', () => {
+	const parse = () => parseConstraintsAndScores(
+		{ 'Bad ID': deep, 'x:a': { type: 'moon' }, ocean: deep, 'minecraft:ocean': deep },
+		{ 'x:b': { type: 'region_centre' } },
+		registry)
+	expect(parse).toThrow(InvalidFields)
+	try {
+		parse()
+	} catch (error) {
+		expect((error as InvalidFields).errors.map(e => e.field)).toEqual(['constraints:Bad ID', 'constraints:x:a', 'constraints:minecraft:ocean', 'scores:x:b'])
+	}
+})
+
+describe('entryOfType', () => {
+	test.each(Object.entries(ENTRY_TYPES).flatMap(([kind, types]) => Object.keys(types).map(type => [kind as EntryKind, type] as const)))('gives a valid %s entry of type %s', (kind, type) => {
+		const entry = entryOfType(kind, type, { type: 'surface_biome', in: '#minecraft:is_ocean' })
+		expect(() => parseConstraintsAndScores(kind === 'constraints' ? { 'x:a': entry } : {}, kind === 'scores' ? { 'x:a': entry } : {}, registry)).not.toThrow()
+	})
+
+	test('keeps the biome set, in or not_in, and enabled, and resets the rest', () => {
+		expect(entryOfType('constraints', 'biome_beneath', { type: 'surface_biome', in: ['minecraft:plains'], enabled: false }))
+			.toEqual({ type: 'biome_beneath', in: ['minecraft:plains'], enabled: false })
+		expect(entryOfType('scores', 'surface_biome', { type: 'ground_height', from: 5, to: 9, weight: 0.3 }))
+			.toEqual({ type: 'surface_biome', biomes: [], weight: 1 })
+		expect(entryOfType('constraints', 'surface_biome', { type: 'surface_biome', biomes: '#minecraft:is_ocean' }))
+			.toEqual({ type: 'surface_biome', not_in: '#minecraft:is_ocean' })
 	})
 })

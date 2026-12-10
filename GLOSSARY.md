@@ -71,6 +71,14 @@ _Avoid_: Total score, fitness
 The part of the Site Score that a Sighting can judge, used only to choose where to Survey; never a Candidate Site's Site Score.
 _Avoid_: Coarse score
 
+**Built-in Constraints and Scores**:
+The Constraints and Scores the mod ships with, in force in every world unless a Datapack replaces or turns them off.
+_Avoid_: Defaults, base set
+
+**Datapack**:
+A set of Constraints and Scores a modpack admin layers over the Built-in ones: each entry adds a new one, replaces the Built-in one with the same ID, or turns one off.
+_Avoid_: Pack, override
+
 **Site Map**:
 A pannable, zoomable top-down map of a seed's biomes with its Regions, Candidate Sites and Region Searches drawn over it, used to tune Constraints and Scores.
 _Avoid_: Preview, world map

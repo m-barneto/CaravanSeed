@@ -1,8 +1,10 @@
 import { strFromU8, strToU8, deflateSync, inflateSync } from 'fflate'
 import type { ConstraintsAndScoresBase } from './builtInConstraintsAndScores.js'
 import { CONSTRAINTS_AND_SCORES_BASES } from './builtInConstraintsAndScores.js'
-import type { BiomeRegistry, ConstraintsAndScores } from './constraintsAndScores.js'
+import type { BiomeRegistry, ConstraintsAndScores, EntryKind } from './constraintsAndScores.js'
 import { parseConstraintsAndScores } from './constraintsAndScores.js'
+import type { FieldError } from './invalidFields.js'
+import { InvalidFields } from './invalidFields.js'
 import type { RegionGrid } from './regionGrid.js'
 import { createRegionGrid } from './regionGrid.js'
 import type { TectonicConfig } from './tectonicSettings.js'
@@ -49,16 +51,28 @@ export function constraintsAndScoresInForce({ base, packs }: LayeredConstraintsA
 	return { constraints: { ...baseJson.constraints, ...packs.constraints }, scores: { ...baseJson.scores, ...packs.scores } }
 }
 
+// Puts an entry in the packs, adding it or replacing the base's entry with the same ID.
+export function withPackEntry(layered: LayeredConstraintsAndScores, kind: EntryKind, id: string, json: unknown): LayeredConstraintsAndScores {
+	return { ...layered, packs: { ...layered.packs, [kind]: { ...layered.packs[kind], [id]: json } } }
+}
+
+// Takes an entry out of the packs, leaving the base's entry with the same ID in force, if there is one.
+export function withoutPackEntry(layered: LayeredConstraintsAndScores, kind: EntryKind, id: string): LayeredConstraintsAndScores {
+	const { [id]: _, ...rest } = layered.packs[kind]
+	return { ...layered, packs: { ...layered.packs, [kind]: rest } }
+}
+
 export type ValidSettings = { regionGrid: RegionGrid, constraintsAndScores: ConstraintsAndScores }
 
-// Throws listing every invalid part, so nothing renders from invalid settings.
+// Throws InvalidFields listing every invalid part, so nothing renders from invalid settings.
 export function validateSettings(settings: Settings, registry: BiomeRegistry): ValidSettings {
-	const errors: string[] = []
+	const errors: FieldError[] = []
 	const attempt = <T>(check: () => T) => {
 		try {
 			return check()
 		} catch (error) {
-			errors.push((error as Error).message)
+			if (error instanceof InvalidFields) errors.push(...error.errors)
+			else errors.push({ field: null, message: (error as Error).message })
 			return undefined
 		}
 	}
@@ -66,7 +80,7 @@ export function validateSettings(settings: Settings, registry: BiomeRegistry): V
 	const regionGrid = attempt(() => createRegionGrid(settings.regionGrid))
 	const { constraints, scores } = constraintsAndScoresInForce(settings.constraintsAndScores)
 	const constraintsAndScores = attempt(() => parseConstraintsAndScores(constraints, scores, registry))
-	if (errors.length > 0) throw new Error(errors.join('\n'))
+	if (errors.length > 0) throw new InvalidFields(errors)
 	return { regionGrid: regionGrid!, constraintsAndScores: constraintsAndScores! }
 }
 

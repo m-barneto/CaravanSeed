@@ -1,3 +1,5 @@
+import type { FieldError } from './invalidFields.js'
+import { InvalidFields } from './invalidFields.js'
 import { minBlockX, minBlockZ } from './regionGrid.js'
 import type { Sighting, Survey } from './surveyor.js'
 
@@ -55,24 +57,70 @@ const INT_MAX = 2 ** 31 - 1
 
 export function parseConstraintsAndScores(constraints: Record<string, unknown>, scores: Record<string, unknown>, registry: BiomeRegistry): ConstraintsAndScores {
 	const biomeSet = (json: unknown) => parseBiomeSet(json, registry)
-	return {
-		constraints: parseEntries('Constraint', constraints, (id, json) => parseConstraint(id, json, biomeSet)),
-		scores: parseEntries('Score', scores, (id, json) => parseScore(id, json, biomeSet)),
+	const errors: FieldError[] = []
+	const attempt = <T>(parse: () => T[]) => {
+		try {
+			return parse()
+		} catch (error) {
+			errors.push(...(error as InvalidFields).errors)
+			return []
+		}
 	}
+	const parsed = {
+		constraints: attempt(() => parseEntries('Constraint', 'constraints', constraints, (id, json) => parseConstraint(id, json, biomeSet))),
+		scores: attempt(() => parseEntries('Score', 'scores', scores, (id, json) => parseScore(id, json, biomeSet))),
+	}
+	if (errors.length > 0) throw new InvalidFields(errors)
+	return parsed
+}
+
+export type EntryKind = 'constraints' | 'scores'
+
+// The fields an entry of each type has, as the editor shows them: biome_rule is one of in or not_in.
+export type EntryField = 'biome_rule' | 'biomes' | 'min' | 'max' | 'min_depth' | 'max_depth' | 'from' | 'to' | 'weight'
+
+export const ENTRY_TYPES: Record<EntryKind, Record<string, EntryField[]>> = {
+	constraints: { surface_biome: ['biome_rule'], biome_beneath: ['biome_rule', 'min_depth', 'max_depth'], ground_height: ['min', 'max'] },
+	scores: { surface_biome: ['biomes', 'weight'], ground_height: ['from', 'to', 'weight'], region_centre: ['weight'] },
+}
+
+// A valid entry of the type where the type needs one, keeping only the biome set and enabled of the previous entry.
+export function entryOfType(kind: EntryKind, type: string, previous: JsonObject): JsonObject {
+	const biomes = previous.in ?? previous.not_in ?? previous.biomes ?? []
+	const entry: JsonObject = { type }
+	for (const field of ENTRY_TYPES[kind][type]) {
+		if (field === 'biome_rule') entry[Object.hasOwn(previous, 'in') ? 'in' : 'not_in'] = biomes
+		else if (field === 'biomes') entry.biomes = biomes
+		else if (field === 'from') entry.from = 0
+		else if (field === 'to') entry.to = 64
+		else if (field === 'weight') entry.weight = 1
+	}
+	if (previous.enabled === false) entry.enabled = false
+	return entry
 }
 
 type JsonObject = Record<string, unknown>
 type BiomeSet = (biome: string) => boolean
 
-function parseEntries<T>(kind: string, entries: Record<string, unknown>, parse: (id: string, json: JsonObject) => T): T[] {
-	const sorted = Object.entries(entries)
-		.map(([id, json]) => ({ location: parseResourceLocation(id), json }))
-		.sort((a, b) => compareResourceLocations(a.location, b.location))
+// Throws InvalidFields with an error for every invalid entry, each named entryKind:<the entry's key as written>.
+function parseEntries<T>(kind: string, entryKind: EntryKind, entries: Record<string, unknown>, parse: (id: string, json: JsonObject) => T): T[] {
+	const errors: FieldError[] = []
+	const located = Object.entries(entries).flatMap(([key, json]) => {
+		try {
+			return [{ key, location: parseResourceLocation(key), json }]
+		} catch (error) {
+			errors.push({ field: `${entryKind}:${key}`, message: (error as Error).message })
+			return []
+		}
+	})
+	const sorted = located.sort((a, b) => compareResourceLocations(a.location, b.location))
 	const parsed: T[] = []
-	sorted.forEach(({ location, json }, i) => {
+	sorted.forEach(({ key, location, json }, i) => {
 		const id = `${location.namespace}:${location.path}`
+		const field = `${entryKind}:${key}`
 		if (i > 0 && compareResourceLocations(sorted[i - 1].location, location) === 0) {
-			throw new Error(`Duplicate ${kind} ${id}`)
+			errors.push({ field, message: `Duplicate ${kind} ${id}` })
+			return
 		}
 		try {
 			if (typeof json !== 'object' || json === null || Array.isArray(json)) {
@@ -82,9 +130,10 @@ function parseEntries<T>(kind: string, entries: Record<string, unknown>, parse: 
 				parsed.push(parse(id, json as JsonObject))
 			}
 		} catch (error) {
-			throw new Error(`Invalid ${kind} ${id}: ${(error as Error).message}`)
+			errors.push({ field, message: `Invalid ${kind} ${id}: ${(error as Error).message}` })
 		}
 	})
+	if (errors.length > 0) throw new InvalidFields(errors)
 	return parsed
 }
 

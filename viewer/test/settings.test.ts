@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import type { Settings } from '../src/settings.js'
-import { constraintsAndScoresInForce, DEFAULT_SETTINGS, formatSettings, parseSettings, searchKey, validateSettings, worldKey } from '../src/settings.js'
+import { InvalidFields } from '../src/invalidFields.js'
+import { constraintsAndScoresInForce, DEFAULT_SETTINGS, formatSettings, parseSettings, searchKey, validateSettings, withoutPackEntry, withPackEntry, worldKey } from '../src/settings.js'
 import { parseTectonicConfig, withTectonicSetting } from '../src/tectonicSettings.js'
 
 const FIXTURES = join(import.meta.dirname, '../../fixtures')
@@ -143,6 +144,11 @@ describe('validateSettings', () => {
 			'Region Margin must be at least 0 and less than half the Region size, not 300',
 			'Invalid Constraint x:a: Expected min to be an int',
 		].join('\n'))
+		try {
+			validateSettings(invalid, registry)
+		} catch (error) {
+			expect((error as InvalidFields).errors.map(e => e.field)).toEqual(['global_terrain.min_y', 'regionGrid.margin', 'constraints:x:a'])
+		}
 	})
 
 	test.each([
@@ -157,5 +163,22 @@ describe('validateSettings', () => {
 	test('accepts islands.enabled = false where Tectonic keeps islands anyway', () => {
 		const tectonic = withTectonicSetting(withTectonicSetting(DEFAULT_SETTINGS.tectonic, 'islands.enabled', false), 'continents.ocean_offset', -0.4)
 		expect(() => validateSettings({ ...DEFAULT_SETTINGS, tectonic }, registry)).not.toThrow()
+	})
+})
+
+describe('editing pack entries', () => {
+	const layered = DEFAULT_SETTINGS.constraintsAndScores
+	const notOcean = 'caravanseed:not_ocean'
+
+	test('an edited base entry is a pack entry replacing it, and taking it out resets it', () => {
+		const disabled = withPackEntry(layered, 'constraints', notOcean, { type: 'surface_biome', not_in: '#minecraft:is_ocean', enabled: false })
+		expect(constraintsAndScoresInForce(disabled).constraints[notOcean]).toMatchObject({ enabled: false })
+		expect(withoutPackEntry(disabled, 'constraints', notOcean)).toEqual(layered)
+	})
+
+	test('a new entry lives only in the packs', () => {
+		const added = withPackEntry(layered, 'scores', 'custom:region_centre_1', { type: 'region_centre', weight: 1 })
+		expect(Object.keys(added.packs.scores)).toEqual(['custom:region_centre_1'])
+		expect(Object.keys(withoutPackEntry(added, 'scores', 'custom:region_centre_1').packs.scores)).toEqual([])
 	})
 })

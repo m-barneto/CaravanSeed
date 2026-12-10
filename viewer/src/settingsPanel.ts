@@ -1,11 +1,14 @@
-import type { ConstraintsAndScoresBase } from './builtInConstraintsAndScores.js'
-import { CONSTRAINTS_AND_SCORES_BASES } from './builtInConstraintsAndScores.js'
+import type { BiomeRegistry } from './constraintsAndScores.js'
+import { constraintsAndScoresEditor } from './constraintsAndScoresEditor.js'
+import type { SliderScale } from './controls.js'
+import { element, slider } from './controls.js'
+import type { FieldError } from './invalidFields.js'
 import type { RegionGrid } from './regionGrid.js'
 import type { Settings } from './settings.js'
-import { constraintsAndScoresInForce, parseConstraintsAndScoresJson, REGION_GRID_KEYS } from './settings.js'
+import { REGION_GRID_KEYS } from './settings.js'
 import type { TextFile } from './settingsFiles.js'
 import { datapackOverModBuiltIns, exportDatapack, exportServerConfig, exportTectonicJson, importDatapacks, importServerConfig, importTectonicJson, zipFiles } from './settingsFiles.js'
-import { DEFAULT_TECTONIC_CONFIG, EDITABLE_TECTONIC_SETTINGS, tectonicSetting, withTectonicSetting } from './tectonicSettings.js'
+import { DEFAULT_TECTONIC_CONFIG, EDITABLE_TECTONIC_SETTINGS, TECTONIC_COMMENTS, TECTONIC_SLIDERS, tectonicSetting, withTectonicSetting } from './tectonicSettings.js'
 
 export type SettingsPanelEvents = {
 	// Called with the seed and settings as typed, which may be invalid.
@@ -13,12 +16,21 @@ export type SettingsPanelEvents = {
 	onError(message: string): void
 }
 
-export type SettingsPanel = { show(seedText: string, settings: Settings): void, showErrors(message: string | null): void }
+export type SettingsPanel = { show(seedText: string, settings: Settings): void, showErrors(errors: FieldError[]): void }
 
-function element<T extends HTMLElement>(tag: string, properties: Partial<T> = {}, children: (Node | string)[] = []): T {
-	const node = Object.assign(document.createElement(tag) as T, properties)
-	node.append(...children)
-	return node
+const OPEN_TECTONIC_SECTIONS = ['global_terrain', 'continents']
+
+const REGION_GRID_CONTROLS: Record<keyof RegionGrid, { label: string, scale: SliderScale }> = {
+	size: { label: 'Region size', scale: { powersOfTwo: [6, 12] } },
+	fineSpacing: { label: 'Fine Spacing', scale: { powersOfTwo: [0, 6] } },
+	margin: { label: 'Region Margin', scale: { min: 0, max: 1024, step: 8 } },
+	coarseSpacing: { label: 'Coarse Spacing', scale: { powersOfTwo: [2, 10] } },
+	refinedCells: { label: 'Refined cells', scale: { min: 1, max: 32, step: 1 } },
+}
+
+function readable(key: string) {
+	const words = key.replaceAll('_', ' ')
+	return words[0].toUpperCase() + words.substring(1)
 }
 
 function download(name: string, contents: string | Uint8Array<ArrayBuffer>, type: string) {
@@ -27,12 +39,28 @@ function download(name: string, contents: string | Uint8Array<ArrayBuffer>, type
 	setTimeout(() => URL.revokeObjectURL(url))
 }
 
-export function createSettingsPanel(container: HTMLElement, events: SettingsPanelEvents): SettingsPanel {
+function errorSlot(field: string) {
+	const slot = element('div', { className: 'field-error' })
+	slot.dataset.field = field
+	return slot
+}
+
+// A labelled control: the readable name, the name the file uses in small text, and where its errors show.
+function row(label: string, key: string, control: HTMLElement, field: string, tooltip = '') {
+	return element('div', { className: 'row', title: tooltip }, [
+		element('label', {}, [element('span', {}, [label, ' ', element('small', {}, [key])]), control]),
+		errorSlot(field),
+	])
+}
+
+export function createSettingsPanel(container: HTMLElement, registry: BiomeRegistry, events: SettingsPanelEvents): SettingsPanel {
 	let settings: Settings
 	let seedText = ''
-	let jsonError: string | null = null
 	const fields: { show(): void }[] = []
-	const change = () => jsonError === null ? events.onChange(seedText, settings) : events.onError(jsonError)
+	const change = () => {
+		showFields()
+		events.onChange(seedText, settings)
+	}
 	const attempt = async (action: () => Promise<void>) => {
 		try {
 			await action()
@@ -44,82 +72,51 @@ export function createSettingsPanel(container: HTMLElement, events: SettingsPane
 	const seedInput = element<HTMLInputElement>('input', { type: 'text', id: 'setting-seed', onchange: () => { seedText = seedInput.value.trim(); change() } })
 	fields.push({ show: () => { seedInput.value = seedText } })
 
-	const tectonicRows = EDITABLE_TECTONIC_SETTINGS.map(setting => {
-		const isBoolean = typeof tectonicSetting(DEFAULT_TECTONIC_CONFIG, setting) === 'boolean'
-		const input = element<HTMLInputElement>('input', { type: isBoolean ? 'checkbox' : 'number', step: 'any', id: `setting-${setting}` })
-		input.onchange = () => {
-			settings = { ...settings, tectonic: withTectonicSetting(settings.tectonic, setting, isBoolean ? input.checked : input.value === '' ? NaN : Number(input.value)) }
+	const tectonicGroups = new Map<string, HTMLDetailsElement>()
+	for (const setting of EDITABLE_TECTONIC_SETTINGS) {
+		const [section, key] = setting.split('.')
+		const commit = (value: number | boolean) => {
+			settings = { ...settings, tectonic: withTectonicSetting(settings.tectonic, setting, value) }
 			change()
 		}
-		fields.push({ show: () => {
-			const value = tectonicSetting(settings.tectonic, setting)
-			if (isBoolean) input.checked = value as boolean
-			else input.value = String(value)
-		} })
-		return element('label', {}, [element('span', {}, [setting]), input])
-	})
+		let control: HTMLElement
+		if (typeof tectonicSetting(DEFAULT_TECTONIC_CONFIG, setting) === 'boolean') {
+			const checkbox = element<HTMLInputElement>('input', { type: 'checkbox', id: `setting-${setting}`, onchange: () => commit(checkbox.checked) })
+			fields.push({ show: () => { checkbox.checked = tectonicSetting(settings.tectonic, setting) as boolean } })
+			control = checkbox
+		} else {
+			const numeric = slider(`setting-${setting}`, TECTONIC_SLIDERS[setting], commit)
+			fields.push({ show: () => numeric.show(tectonicSetting(settings.tectonic, setting) as number) })
+			control = numeric.element
+		}
+		if (!tectonicGroups.has(section)) {
+			tectonicGroups.set(section, element<HTMLDetailsElement>('details', { className: 'group', open: OPEN_TECTONIC_SECTIONS.includes(section) }, [element('summary', {}, [readable(section)])]))
+		}
+		tectonicGroups.get(section)!.append(row(readable(key), setting, control, setting, TECTONIC_COMMENTS[setting]))
+	}
 
 	const gridRows = (Object.entries(REGION_GRID_KEYS) as [keyof RegionGrid, string][]).map(([field, key]) => {
-		const input = element<HTMLInputElement>('input', { type: 'number', step: '1', id: `setting-${key}` })
-		input.onchange = () => {
-			settings = { ...settings, regionGrid: { ...settings.regionGrid, [field]: input.value === '' ? NaN : Number(input.value) } }
+		const { label, scale } = REGION_GRID_CONTROLS[field]
+		const control = slider(`setting-${key}`, scale, value => {
+			settings = { ...settings, regionGrid: { ...settings.regionGrid, [field]: value } }
 			change()
-		}
-		fields.push({ show: () => { input.value = String(settings.regionGrid[field]) } })
-		return element('label', {}, [element('span', {}, [key]), input])
+		})
+		fields.push({ show: () => control.show(settings.regionGrid[field]) })
+		return row(label, key, control.element, `regionGrid.${field}`)
 	})
 
-	const baseSelect = element<HTMLSelectElement>('select', { id: 'setting-constraints-and-scores-base' }, [
-		element<HTMLOptionElement>('option', { value: 'mod', textContent: 'Mod built-ins (what a server starts from)' }),
-		element<HTMLOptionElement>('option', { value: 'fixtures', textContent: 'Fixture set (matches the game test fixtures)' }),
-	])
-	baseSelect.onchange = () => {
-		settings = { ...settings, constraintsAndScores: { ...settings.constraintsAndScores, base: baseSelect.value as ConstraintsAndScoresBase } }
-		showInForce()
+	const editor = constraintsAndScoresEditor(registry, constraintsAndScores => {
+		settings = { ...settings, constraintsAndScores }
 		change()
-	}
-	fields.push({ show: () => { baseSelect.value = settings.constraintsAndScores.base } })
-
-	const json = element<HTMLTextAreaElement>('textarea', { id: 'setting-constraints-and-scores', rows: 12, spellcheck: false })
-	json.onchange = () => {
-		try {
-			settings = { ...settings, constraintsAndScores: { ...settings.constraintsAndScores, packs: parseConstraintsAndScoresJson(json.value) } }
-			jsonError = null
-		} catch (error) {
-			jsonError = (error as Error).message
-		}
-		showInForce()
-		change()
-	}
-	fields.push({ show: () => {
-		json.value = JSON.stringify(settings.constraintsAndScores.packs, null, 2)
-		jsonError = null
-	} })
+	})
+	fields.push({ show: () => editor.show(settings.constraintsAndScores) })
 
 	const importedPacks = element<HTMLParagraphElement>('p', { hidden: true })
-	const inForceList = element<HTMLUListElement>('ul', { id: 'constraints-and-scores-in-force' })
-	const showInForce = () => {
-		const { base, packs } = settings.constraintsAndScores
-		const baseJson = CONSTRAINTS_AND_SCORES_BASES[base]
-		const inForce = constraintsAndScoresInForce(settings.constraintsAndScores)
-		const describe = (kind: string, entries: Record<string, unknown>, baseEntries: Record<string, unknown>, packEntries: Record<string, unknown>) =>
-			Object.keys(entries).sort().map(id => {
-				const disabled = (entries[id] as { enabled?: unknown } | null)?.enabled === false
-				const source = !Object.hasOwn(packEntries, id) ? 'base' : Object.hasOwn(baseEntries, id) ? 'pack, replacing base' : 'pack'
-				return element('li', {}, [`${kind} ${id}: ${source}${disabled ? ', disabled' : ''}`])
-			})
-		inForceList.replaceChildren(
-			...describe('Constraint', inForce.constraints, baseJson.constraints, packs.constraints),
-			...describe('Score', inForce.scores, baseJson.scores, packs.scores))
-	}
-	fields.push({ show: showInForce })
-
 	const fileInput = (properties: Partial<HTMLInputElement>, read: (files: File[]) => Promise<void>) => {
 		const input = element<HTMLInputElement>('input', { type: 'file', ...properties })
 		input.onchange = () => attempt(async () => {
 			await read(Array.from(input.files!))
 			input.value = ''
-			showFields()
 			change()
 		})
 		return input
@@ -138,35 +135,50 @@ export function createSettingsPanel(container: HTMLElement, events: SettingsPane
 		settings = { ...settings, regionGrid: importServerConfig(await file.text()) }
 	})
 
+	const exportButton = (textContent: string, onclick: () => void) => element<HTMLButtonElement>('button', { type: 'button', textContent: `Export ${textContent}`, onclick })
 	const exportButtons = [
-		element<HTMLButtonElement>('button', { type: 'button', textContent: 'tectonic.json', onclick: () => download('tectonic.json', exportTectonicJson(settings.tectonic), 'application/json') }),
-		element<HTMLButtonElement>('button', { type: 'button', textContent: 'caravanseed-server.toml', onclick: () => download('caravanseed-server.toml', exportServerConfig(settings.regionGrid), 'text/plain') }),
-		element<HTMLButtonElement>('button', { type: 'button', textContent: 'Constraints and Scores datapack (.zip)', onclick: () => download('caravanseed-constraints-and-scores.zip', zipFiles(exportDatapack(datapackOverModBuiltIns(settings.constraintsAndScores))) as Uint8Array<ArrayBuffer>, 'application/zip') }),
+		exportButton('tectonic.json', () => download('tectonic.json', exportTectonicJson(settings.tectonic), 'application/json')),
+		exportButton('caravanseed-server.toml', () => download('caravanseed-server.toml', exportServerConfig(settings.regionGrid), 'text/plain')),
+		exportButton('Datapack (.zip)', () => download('caravanseed-constraints-and-scores.zip', zipFiles(exportDatapack(datapackOverModBuiltIns(settings.constraintsAndScores))) as Uint8Array<ArrayBuffer>, 'application/zip')),
 	]
 	const errors = element<HTMLPreElement>('pre', { className: 'settings-errors', hidden: true })
+
+	const tabs = [
+		{ title: 'World', panel: element('div', {}, [
+			element('p', {}, ['Import tectonic.json: ', tectonicInput]),
+			...tectonicGroups.values(),
+			element('p', {}, [exportButtons[0]]),
+		]) },
+		{ title: 'CaravanSeed', panel: element('div', {}, [
+			element('h4', {}, ['Region Grid']),
+			element('p', {}, ['Import caravanseed-server.toml: ', serverConfigInput]),
+			...gridRows,
+			element('p', {}, [exportButtons[1]]),
+			element('h4', {}, ['Constraints and Scores']),
+			element('p', {}, ['Datapacks go on top of the built-in Constraints and Scores, as in game: an entry replaces the built-in one with the same ID, and turning one off writes "enabled": false.']),
+			element('p', {}, ['Import a Datapack folder, or a folder of them such as a world\'s datapacks folder: ', datapackInput]),
+			element('p', {}, ['Datapacks apply in order of their folder names, by character code (capitals first), and a later one replaces an earlier one\'s entry with the same ID. Your server\'s order may differ: check /datapack list. Zipped Datapacks are not read.']),
+			importedPacks,
+			editor.element,
+			element('p', {}, ['The export holds what a server needs on top of the mod\'s built-ins: the entries that differ from them, and "enabled": false for each built-in not in force.']),
+			element('p', {}, [exportButtons[2]]),
+		]) },
+	].map(tab => ({ ...tab, button: element<HTMLButtonElement>('button', { type: 'button', className: 'tab', textContent: tab.title }) }))
+	const selectTab = (selected: typeof tabs[number]) => {
+		for (const tab of tabs) {
+			tab.panel.hidden = tab !== selected
+			tab.button.classList.toggle('selected', tab === selected)
+		}
+	}
+	for (const tab of tabs) tab.button.onclick = () => selectTab(tab)
+	selectTab(tabs[0])
 
 	container.replaceChildren(element('details', {}, [
 		element('summary', {}, ['Settings']),
 		errors,
-		element('label', {}, [element('span', {}, ['seed']), seedInput]),
-		element('h4', {}, ['Tectonic (tectonic.json)']),
-		element('p', {}, ['Import: ', tectonicInput]),
-		...tectonicRows,
-		element('h4', {}, ['RegionGrid (caravanseed-server.toml)']),
-		element('p', {}, ['Import: ', serverConfigInput]),
-		...gridRows,
-		element('h4', {}, ['Constraints and Scores']),
-		element('label', {}, [element('span', {}, ['Base']), baseSelect]),
-		element('p', {}, ['Datapacks go on top of the base, as world datapacks go on top of the mod\'s built-in caravanseed:* entries in game: an entry replaces the base\'s entry with the same ID, and "enabled": false turns one off.']),
-		element('p', {}, ['Import a datapack folder, or a folder of packs such as a world\'s datapacks folder: ', datapackInput]),
-		element('p', {}, ['Packs apply in order of their folder names, by character code (capitals first), and a later pack replaces an earlier one\'s entry with the same ID. Your server\'s order may differ: check /datapack list. Zipped packs are not read.']),
-		importedPacks,
-		json,
-		element('p', {}, ['In force:']),
-		inForceList,
-		element('h4', {}, ['Export']),
-		element('p', {}, ['The datapack holds what a server needs on top of the mod\'s built-ins: the entries that differ from them, and "enabled": false for each built-in not in force.']),
-		element('p', {}, exportButtons),
+		row('Seed', '', seedInput, 'seed'),
+		element('div', { className: 'tabs' }, tabs.map(tab => tab.button)),
+		...tabs.map(tab => tab.panel),
 	]))
 
 	function showFields() {
@@ -180,10 +192,23 @@ export function createSettingsPanel(container: HTMLElement, events: SettingsPane
 			importedPacks.hidden = true
 			showFields()
 		},
-		showErrors(message) {
-			errors.hidden = message === null
-			errors.textContent = message ?? ''
-			for (const button of exportButtons) button.disabled = message !== null
+		showErrors(fieldErrors) {
+			container.querySelectorAll('.field-error').forEach(slot => slot.replaceChildren())
+			const unplaced: string[] = []
+			for (const { field, message } of fieldErrors) {
+				const slot = field === null ? null : container.querySelector(`.field-error[data-field="${CSS.escape(field)}"]`)
+				if (slot === null) {
+					unplaced.push(message)
+					continue
+				}
+				slot.append(element('div', {}, [message]))
+				const group = slot.closest<HTMLDetailsElement>('details.group')
+				if (group) group.open = true
+			}
+			errors.hidden = unplaced.length === 0
+			errors.textContent = unplaced.join('\n')
+			for (const tab of tabs) tab.button.classList.toggle('has-errors', tab.panel.querySelector('.field-error:not(:empty)') !== null)
+			for (const button of exportButtons) button.disabled = fieldErrors.length > 0
 		},
 	}
 }
